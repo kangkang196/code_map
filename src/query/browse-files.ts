@@ -3,6 +3,7 @@
 // paths take 1-32 items per batch; each batch item carries its request key and an independent
 // status so a single miss returns NOT_FOUND while the rest continue.
 
+import type { NodeReference } from '../workspace/targets.js';
 import type { Semantics } from '../semantic/baseline.js';
 import { QueryContext, QueryError, clampMaxBytes, directoryScope, normalizeQueryPath, fitItems, resolveCursorOffset, inputFingerprint, type CommonOutput, type FreshnessInfo, type QueryStatus } from './protocol.js';
 
@@ -17,6 +18,7 @@ export interface BrowseFilesInput {
 }
 
 export interface HighlightItem {
+  reference: NodeReference | null;
   node_id: string;
   name: string;
   kind: string;
@@ -29,6 +31,7 @@ export interface FileDetail {
   language: string;
   parse_status: string;
   cluster_id: string | null;
+  cluster_key: string | null;
   important: boolean;
   semantics: Semantics;
   highlights: HighlightItem[];
@@ -63,9 +66,10 @@ function loadFileDetail(ctx: QueryContext, fileId: string): FileDetail | null {
     language: f.language,
     parse_status: f.parse_status,
     cluster_id: f.cluster_id,
+    cluster_key: f.cluster_id ? ctx.db.get<{ key: string }>('SELECT key FROM clusters WHERE cluster_id = ?', f.cluster_id)?.key ?? null : null,
     important: ctx.semantics('file', f.file_id).status !== 'not_selected',
     semantics: ctx.semantics('file', f.file_id),
-    highlights: highlights.map((h) => ({ node_id: h.node_id, name: h.name, kind: h.kind, semantics: ctx.semantics('node', h.node_id) })),
+    highlights: highlights.map((h) => ({ reference: ctx.targets.reference(h.node_id), node_id: h.node_id, name: h.name, kind: h.kind, semantics: ctx.semantics('node', h.node_id) })),
     navigation_status: navigationStatus,
     pending_highlight_count: pending,
   };

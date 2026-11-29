@@ -3,18 +3,16 @@ import type { Database } from '../storage/database.js';
 import { PROTOCOL_VERSION } from '../storage/database.js';
 import { readWorkspaceState } from '../index/build.js';
 import { semanticSnapshot, type Semantics, type TargetKind } from './baseline.js';
+import { TargetResolver, TargetError, ObjectReferenceSchema, type NodeReference } from '../workspace/targets.js';
 import { submissionBase } from './base.js';
 
 export type { TargetKind } from './baseline.js';
 export interface Location { path: string; start_line?: number; end_line?: number }
-export interface Review {
-  kind: TargetKind;
-  id: string;
-  key?: string;
-  semantics: Semantics;
-  location?: Location;
-  locations?: Location[];
-}
+export type Review = { semantics: Semantics } & (
+  { kind: 'cluster'; key: string; locations: Location[] } |
+  { kind: 'file'; path: string; location: Location } |
+  ({ kind: 'node'; location: Location } & NodeReference)
+);
 export interface Worklist {
   schema_version: typeof PROTOCOL_VERSION;
   workspace_id: string;
@@ -25,7 +23,7 @@ export interface Worklist {
   base_physical_revision: number;
   base_semantic_revision: number;
   reviews: Review[];
-  unassigned_files: { id: string; location: Location }[];
+  unassigned_files: { path: string }[];
   candidates: never[];
 }
 
@@ -42,14 +40,34 @@ export function prepareWorklist(db: Database, opts: { scope?: string[]; sessionI
   const snapshot = semanticSnapshot(db);
   const worklistId = randomUUID();
   const reviews: Review[] = [];
-  const scope = opts.scope?.length ? new Set(opts.scope) : null;
-  if (scope) for (const id of scope) if (![...snapshot.values()].some((o) => o.id === id)) throw new Error(`NOT_FOUND: unknown scope ${id}`);
+  const resolver = new TargetResolver(db);
+  const scope = opts.scope?.length ? new Set(opts.scope.map((input) => {
+    // Keep legacy ID scopes for callers; readable scopes are explicit JSON object references.
+    if (!input.trimStart().startsWith('{')) return input;
+    let raw: unknown;
+    try { raw = JSON.parse(input); } catch { throw new TargetError('INVALID_ARGUMENT', 'scope must be an object reference'); }
+    const parsed = ObjectReferenceSchema.safeParse(raw);
+    if (!parsed.success) throw new TargetError('INVALID_ARGUMENT', 'scope must identify a Cluster key, file path or node path + name');
+    const ref = parsed.data;
+    if (ref.object === 'file') return resolver.file(ref.path).file_id;
+    if (ref.object === 'node') return resolver.node(ref).node_id;
+    const id = db.get<{ cluster_id: string }>('SELECT cluster_id FROM clusters WHERE key = ?', ref.key)?.cluster_id;
+    if (!id) throw new TargetError('NOT_FOUND', `unknown Cluster key: ${ref.key}`);
+    return id;
+  })) : null;
+  if (scope) for (const id of scope) if (![...snapshot.values()].some((o) => o.id === id)) throw new TargetError('NOT_FOUND', `unknown scope ${id}`);
   for (const o of snapshot.values()) {
     if (scope ? !scope.has(o.id) : !['missing', 'needs_review'].includes(o.semantics.status)) continue;
     const locations = objectLocations(db, o.kind, o.id);
-    const key = o.kind === 'cluster' ? db.get<{ key: string }>('SELECT key FROM clusters WHERE cluster_id = ?', o.id)?.key : undefined;
-    reviews.push({ kind: o.kind, id: o.id, ...(key ? { key } : {}), semantics: o.semantics,
-      ...(o.kind === 'cluster' ? { locations } : { location: locations[0] }) });
+    if (o.kind === 'cluster') {
+      const key = db.get<{ key: string }>('SELECT key FROM clusters WHERE cluster_id = ?', o.id)!.key;
+      reviews.push({ kind: 'cluster', key, semantics: o.semantics, locations });
+    } else if (o.kind === 'file') {
+      reviews.push({ kind: 'file', path: locations[0]!.path, semantics: o.semantics, location: locations[0]! });
+    } else {
+      const reference = resolver.reference(o.id);
+      if (reference) reviews.push({ kind: 'node', ...reference, semantics: o.semantics, location: locations[0]! });
+    }
   }
   const unassigned = db.all<{ id: string; path: string }>(`SELECT f.file_id AS id, f.path FROM files f LEFT JOIN clusters c ON c.cluster_id = f.cluster_id
     WHERE f.cluster_id IS NULL OR c.cluster_type = 'pending' ORDER BY f.path`);
@@ -57,7 +75,7 @@ export function prepareWorklist(db: Database, opts: { scope?: string[]; sessionI
     base: submissionBase(ws, opts.sessionId ? worklistId : undefined),
     ...(opts.sessionId ? { session_id: opts.sessionId, turn_id: opts.turnId ?? '' } : {}),
     base_physical_revision: ws.physical_revision, base_semantic_revision: ws.semantic_revision, reviews,
-    unassigned_files: unassigned.filter((f) => !scope || scope.has(f.id)).map((f) => ({ id: f.id, location: { path: f.path } })), candidates: [] };
+    unassigned_files: unassigned.filter((f) => !scope || scope.has(f.id)).map((f) => ({ path: f.path })), candidates: [] };
   if (opts.sessionId && (reviews.length || unassigned.length)) {
     const accepted = new Map(db.all<{ kind: string; id: string; fingerprint: string }>('SELECT kind, id, fingerprint FROM semantic_baselines').map((r) => [`${r.kind}:${r.id}`, r.fingerprint]));
     const allowed = new Set([...snapshot].filter(([key, o]) => accepted.get(key) !== o.fingerprint || ['missing', 'needs_review'].includes(o.semantics.status)).map(([key]) => key));

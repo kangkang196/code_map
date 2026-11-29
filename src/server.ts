@@ -80,7 +80,7 @@ export function createServer(): McpServer {
     'map_inspect_node',
     {
       title: 'Code Map Inspect Node',
-      description: 'A node instructions, signature, definition location and direct in/out relations. Choose one of target_id, target_ids (1-32) or query (optionally limited by file_id).',
+      description: 'Find nodes by query (short or qualified name, no path required), or inspect path + name, targets (1-32 readable references), target_id or target_ids. Return instructions, signature, definition location and direct relations; multiple name matches return candidates.',
       inputSchema: querySchemas.map_inspect_node,
     },
     handle(queryCommands.map_inspect_node),

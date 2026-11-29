@@ -43,7 +43,7 @@ test('map_overview returns clusters at physical_revision 1', async () => {
   const res = await client.callTool({ name: 'map_overview', arguments: { root: ws.root } });
   assert.ok(!res.isError, payload(res));
   const data = payload(res);
-  assert.equal(data.schema_version, 4);
+  assert.equal(data.schema_version, 5);
   assert.equal(data.physical_index.physical_revision, 1);
   assert.equal(data.status, 'ok');
   assert.equal(data.items.length, 1);
@@ -78,6 +78,20 @@ test('map_trace_node_paths reaches check_quota downstream from create_order', as
   assert.ok(data.frontier.some((stop) => stop.reason === 'unresolved_call' && stop.evidence));
   const names = new Set(data.nodes.map((n) => n.name));
   assert.ok(names.has('check_quota'));
+});
+
+test('all query tools accept readable targets over stdio', async () => {
+  const cluster = payload(await client.callTool({ name: 'map_overview', arguments: { root: ws.root, cluster_key: 'app' } }));
+  assert.equal(cluster.focus.key, 'app');
+  const reference = { path: 'orders/service.py', name: 'create_order' };
+  const node = payload(await client.callTool({ name: 'map_inspect_node', arguments: { root: ws.root, ...reference } }));
+  assert.deepEqual(node.focus.reference, reference);
+  const batch = payload(await client.callTool({ name: 'map_inspect_node', arguments: { root: ws.root, targets: [reference, { ...reference, name: 'missing' }] } }));
+  assert.equal(batch.status, 'partial');
+  assert.equal(batch.items[0].detail.node_id, node.focus.node_id);
+  assert.equal(batch.items[1].status, 'NOT_FOUND');
+  const trace = payload(await client.callTool({ name: 'map_trace_node_paths', arguments: { root: ws.root, ...reference, max_depth: 1 } }));
+  assert.equal(trace.target_id, node.focus.node_id);
 });
 
 test('an unenabled root returns a structured NOT_ENABLED error, not a stack trace', async () => {

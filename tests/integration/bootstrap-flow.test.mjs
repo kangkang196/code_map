@@ -45,9 +45,9 @@ test('bootstrap flow builds, publishes and queries a mixed TS/Python workspace',
   assert.equal(init.json.build_status, 'building');
   assert.equal(init.json.physical_revision, 0);
   const task = JSON.parse(readFileSync(init.json.task_file, 'utf8'));
-  assert.equal(task.schema_version, 4);
+  assert.equal(task.schema_version, 5);
   assert.equal(task.files.length, 5);
-  assert.ok(task.files.every((f) => f.nodes.every((n) => n.id && n.qualified_name)));
+  assert.ok(task.files.every((f) => f.nodes.every((n) => n.name && !('id' in n))));
   const pub = runCli(['annotate', '--root', root, '--apply', '--base', task.base, '--input', '-'], root, JSON.stringify(initialResult(task)));
   assert.equal(pub.code, 0, pub.stdout + pub.stderr);
   assert.equal(pub.json.physical_revision, 1);

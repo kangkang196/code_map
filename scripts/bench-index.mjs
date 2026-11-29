@@ -75,7 +75,7 @@ try {
   const bootstrap = await measure(async () => {
     const task = initialTask(env.db);
     const result = { clusters: [{ key: 'fixtures', name: 'Fixtures', instructions: 'Benchmark sources', files: task.files.map((f) => ({
-      id: f.id, important: true, instructions: 'Exports fixture functions.',
+      path: f.path, important: true, instructions: 'Exports fixture functions.',
     })) }] };
     applyPatch(env.db, JSON.stringify(result), task.base);
   });

@@ -1,8 +1,8 @@
 # Code Map
 
-面向 Coding Agent 的代码导航插件。按 Cluster、文件、重点节点逐级查看语义。已知路径或 ID 时直接定位，按需追踪静态路径。
+面向 Coding Agent 的代码导航插件。按 Cluster、文件、重点节点逐级查看语义。已知路径或节点名称时直接定位，按需追踪静态路径。
 
-支持 TypeScript／JavaScript 与 Python，优先验收 Windows。v0.5 使用 v4 协议：三类语义统一为 `instructions`，操作与对象类型分离。默认查询自动刷新已启用索引；`PostToolUse` 提前同步已识别的源码写入；`Stop` 登记完整语义工作单。默认不阻塞主回合。后台隔离维护需要宿主接入适配器；当前真实桌面与 Agent 验收仍待完成，见 [维护验收记录](docs/index-maintenance-acceptance.md)。请审核并信任 Hook 定义。Hook 不可用时仍可手动维护。
+支持 TypeScript／JavaScript 与 Python，优先验收 Windows。v0.6 使用 v5 协议：三类语义统一为 `instructions`，目标用 key、路径和节点名称定位。默认查询自动刷新已启用索引；`PostToolUse` 提前同步已识别的源码写入；`Stop` 登记完整语义工作单。默认不阻塞主回合。后台隔离维护需要宿主接入适配器；当前真实桌面与 Agent 验收仍待完成，见 [维护验收记录](docs/index-maintenance-acceptance.md)。请审核并信任 Hook 定义。Hook 不可用时仍可手动维护。
 
 首次建图从桌面 `/` 菜单选择 `code-map-init`，或显式调用 `$code-map:code-map-init`。Agent 用宿主工具读取全部纳入源码，一次提交语义 JSON；无需二次确认。
 
@@ -39,7 +39,7 @@ npm run bench:agent -- <目录>  # 汇总真实成对任务记录，检查发布
 ```bash
 node dist/cli.mjs init     --root <path> [--dry-run]
 node dist/cli.mjs sync     --root <path> [--resume|--rebuild]
-node dist/cli.mjs annotate --root <path> [--prepare [--scope ID]|--apply --base BASE --input F]
+node dist/cli.mjs annotate --root <path> [--prepare [--scope JSON_REFERENCE]|--apply --base BASE --input F]
 node dist/cli.mjs suspend  --root <path>
 node dist/cli.mjs doctor   --root <path>
 node dist/cli.mjs query    <name> --root <path> [--input F]
@@ -112,14 +112,16 @@ codex plugin add code-map@code-map-dev
 
 查询返回 `physical_index: {status: "valid", physical_revision}`、`semantic_revision` 和提交引用 `base`。对象的 `semantics.status` 为 `reviewed`、`needs_review`、`missing` 或 `not_selected`。物理索引有效不代表旧语义已复核。
 
+不知道节点位置时，`map_inspect_node` 可只用 `root` 和 `query` 按短名或限定名查找，无需路径；多个匹配返回候选及位置。已知目标时可用 `path` + `name` 检查或追踪。查询结果中的 `reference` 是可复制的定位字段，节点详情仍包含签名、语义、位置和关系。
+
 ```text
 默认查询 / apply_patch Hook / Stop → sync → 当前事实
 已接受语义基线 + 当前事实 → 完整工作单
 维护 Agent / 手动调用者 → 操作数组 + 原 base → annotate → 逐对象推进基线
 ```
 
-`init` 返回初建任务文件和原 `base`。Agent 只输出 Cluster、文件和重点节点的归属、重要性与说明，按 `clusters → files → highlights` 组织；普通文件只需 ID。一次通过 `annotate --apply` 提交，初建结果上限 16 MiB，成功后事实和语义一并发布。未提交到 Git 的源码修改同样参与索引同步。
+`init` 返回初建任务文件和原 `base`。Agent 只输出 Cluster、文件和重点节点的归属、重要性与说明，按 `clusters → files → highlights` 组织；普通文件只需路径，重点节点用名称及必要的声明位置定位。一次通过 `annotate --apply` 提交，初建结果上限 16 MiB，成功后事实和语义一并发布。未提交到 Git 的源码修改同样参与索引同步。
 
-`annotate --prepare` 返回完整待办，可用 `--scope ID` 读取指定对象。`annotate --apply --base BASE --input -` 接收 UTF-8 操作数组；文件输入使用相同格式和 64 KiB 上限。`op` 为 `create`、`update`、`delete`、`keep`，`object` 为 `cluster`、`file`、`node`。Cluster 用 `key` 定位，文件与节点用索引 ID。三类说明统一为 `instructions`，上限 240 字符。普通文件只归类时不要求说明；文件与节点的 `create`／`delete` 选择或取消重要性，保留代码事实。详见 [v4 协议](skills/use-code-map/references/protocol.md)。
+`annotate --prepare` 返回完整待办，可用 `--scope JSON_REFERENCE` 读取指定对象，例如 `{"object":"node","path":"orders.ts","name":"OrderService.createOrder"}`。`annotate --apply --base BASE --input -` 接收 UTF-8 操作数组；文件输入使用相同格式和 64 KiB 上限。`op` 为 `create`、`update`、`delete`、`keep`，`object` 为 `cluster`、`file`、`node`。Cluster 用 `key`，文件用 `path`，节点用 `path` + `name`。优先使用限定名；同名时用声明行／字节位置消歧，拒绝歧义写入。三类说明统一为 `instructions`，上限 240 字符。普通文件只归类时不要求说明；文件与节点的 `create`／`delete` 选择或取消重要性，保留代码事实。详见 [v5 协议](skills/use-code-map/references/protocol.md)。
 
-数据库 schema 1／2／3 在启用工作区首次写入或查询时升级到 schema 4，升级前保留 SQLite 备份，无需重建。Cluster、Node 的旧 `purpose` 和 File 的旧 `content` 转入 `instructions`，后续只写新字段；文件没有旧内容时保留待补说明。对象 ID、归属、重要性、基线和两个版本值保留。旧协议任务失效；冲突结果不写入，下一次符合条件的 Stop 按最新事实重新生成待办。默认后台入口不可用时保留待办。只有用户明确选择后，才在 `.codemap/state.json` 设置 `maintenance_mode: "main"` 使用一次主 Agent 续跑。
+数据库 schema 1／2／3／4 在启用工作区首次写入或查询时升级到 schema 5，升级前保留 SQLite 备份，无需重建。Cluster、Node 的旧 `purpose` 和 File 的旧 `content` 转入 `instructions`，后续只写新字段；文件没有旧内容时保留待补说明。schema 4 升级仅调整任务格式，保留语义列。对象 ID、归属、重要性、基线和两个版本值保留。旧协议任务失效；冲突结果不写入，下一次符合条件的 Stop 按最新事实重新生成待办。默认后台入口不可用时保留待办。只有用户明确选择后，才在 `.codemap/state.json` 设置 `maintenance_mode: "main"` 使用一次主 Agent 续跑。

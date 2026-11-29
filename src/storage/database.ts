@@ -1,4 +1,4 @@
-// SQLite storage adapter: schema 4, WAL, foreign keys, busy timeout and read snapshots.
+// SQLite storage adapter: schema 5, WAL, foreign keys, busy timeout and read snapshots.
 // All transactional behaviour (facts, semantics, cluster assignment, lease fencing) is
 // funnelled through here so the CLI, MCP server and hooks share one update path.
 
@@ -8,8 +8,8 @@ import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { acquireLease, assertLeaseValid, releaseLease } from './lease.js';
 
-export const SCHEMA_VERSION = 4;
-export const PROTOCOL_VERSION = 4;
+export const SCHEMA_VERSION = 5;
+export const PROTOCOL_VERSION = 5;
 
 /**
  * IDs, paths, hashes and descriptions are TEXT; coordinates, versions and

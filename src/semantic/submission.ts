@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { Database } from '../storage/database.js';
 import { managedPath } from '../workspace/paths.js';
+import { TargetResolver, nodeSelector } from '../workspace/targets.js';
 import { extractFileDocComment, extractNodeDocComment } from './comments.js';
 
 export const PATCH_MAX_BYTES = 64 * 1024;
@@ -14,8 +15,8 @@ const common = { locations: z.array(location).max(16).optional() };
 const action = z.enum(['create', 'update', 'delete', 'keep']);
 export const OperationSchema = z.discriminatedUnion('object', [
   z.strictObject({ op: action, object: z.literal('cluster'), key: z.string().trim().min(1).max(160), name: z.string().trim().min(1).max(160).optional(), instructions: instructions.optional(), ...common }),
-  z.strictObject({ op: action, object: z.literal('file'), id: z.uuid(), cluster: z.string().min(1).optional(), instructions: instructions.optional(), ...common }),
-  z.strictObject({ op: action, object: z.literal('node'), id: z.uuid(), instructions: instructions.optional(), ...common }),
+  z.strictObject({ op: action, object: z.literal('file'), path: z.string().min(1), cluster: z.string().min(1).optional(), instructions: instructions.optional(), ...common }),
+  z.strictObject({ op: action, object: z.literal('node'), path: z.string().min(1), ...nodeSelector, instructions: instructions.optional(), ...common }),
 ]);
 export const PatchSchema = z.array(OperationSchema);
 export type Operation = z.infer<typeof OperationSchema>;
@@ -27,10 +28,10 @@ export const InitialSchema = z.strictObject({
     name: z.string().trim().min(1).max(160),
     instructions,
     files: z.array(z.strictObject({
-      id: z.uuid(),
+      path: z.string().min(1),
       important: z.boolean().optional(),
       instructions: instructions.optional(),
-      highlights: z.array(z.strictObject({ id: z.uuid(), instructions: instructions.optional() })).max(8).optional(),
+      highlights: z.array(z.strictObject({ ...nodeSelector, instructions: instructions.optional() })).max(8).optional(),
     })).min(1),
   })).min(1),
 });
@@ -44,10 +45,7 @@ export class ApplyError extends Error {
 /** Convert the complete semantic tree to the same operations used by incremental writes. */
 export function normalizeInitial(db: Database, input: z.infer<typeof InitialSchema>, root: string): { operations: Operation[]; sources: FieldSources } {
   const files = new Map(db.all<{ file_id: string; path: string }>('SELECT file_id, path FROM files').map((f) => [f.file_id, f.path]));
-  const nodes = new Map(db.all<{ node_id: string; file_id: string; start_line: number }>(
-    `SELECT n.node_id, l.file_id, MIN(l.start_line) AS start_line FROM nodes n JOIN locations l ON l.node_id = n.node_id
-      WHERE l.kind = 'definition' AND n.kind NOT IN ('workspace','directory','file','resource') GROUP BY n.node_id, l.file_id`,
-  ).map((n) => [n.node_id, n]));
+  const resolver = new TargetResolver(db);
   const operations: Operation[] = [];
   const sources: FieldSources = new Map();
   const seen = new Set<string>();
@@ -57,21 +55,19 @@ export function normalizeInitial(db: Database, input: z.infer<typeof InitialSche
     clusters.add(cluster.key);
     operations.push({ op: 'create', object: 'cluster', key: cluster.key, name: cluster.name, instructions: cluster.instructions });
     for (const file of cluster.files) {
-      const path = files.get(file.id);
-      if (!path) throw new ApplyError('NOT_FOUND', `unknown included file: ${file.id}`);
-      if (seen.has(file.id)) throw new ApplyError('DUPLICATE_TARGET', `file appears more than once: ${file.id}`);
-      seen.add(file.id);
+      const { file_id: fileId, path } = resolver.file(file.path);
+      if (seen.has(fileId)) throw new ApplyError('DUPLICATE_TARGET', `file appears more than once: ${file.path}`);
+      seen.add(fileId);
       let text: string | undefined;
       const source = () => text ??= readFileSync(managedPath(root, path), 'utf8');
       const fileInstructions = file.important ? file.instructions ?? extractFileDocComment(source())?.slice(0, 240) ?? undefined : file.instructions;
-      operations.push({ op: file.important ? 'create' : 'update', object: 'file', id: file.id, cluster: cluster.key, instructions: fileInstructions });
-      sources.set(file.id, file.instructions ? 'agent' : 'doc_comment');
+      operations.push({ op: file.important ? 'create' : 'update', object: 'file', path, cluster: cluster.key, instructions: fileInstructions });
+      sources.set(fileId, file.instructions ? 'agent' : 'doc_comment');
       for (const highlight of file.highlights ?? []) {
-        const node = nodes.get(highlight.id);
-        if (!node || node.file_id !== file.id) throw new ApplyError('INVALID_HIGHLIGHT', `node ${highlight.id} is not defined in file ${file.id}`);
+        const node = resolver.node({ path, ...highlight });
         const nodeInstructions = highlight.instructions ?? extractNodeDocComment(source(), node.start_line)?.slice(0, 240) ?? undefined;
-        operations.push({ op: 'create', object: 'node', id: highlight.id, instructions: nodeInstructions });
-        sources.set(highlight.id, highlight.instructions ? 'agent' : 'doc_comment');
+        operations.push({ op: 'create', object: 'node', path, name: highlight.name, start_line: highlight.start_line, start_byte: highlight.start_byte, instructions: nodeInstructions });
+        sources.set(node.node_id, highlight.instructions ? 'agent' : 'doc_comment');
       }
     }
   }

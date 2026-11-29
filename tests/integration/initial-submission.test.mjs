@@ -36,8 +36,8 @@ function unpublished(root) {
 
 test('one initial result enforces coverage, identity, ownership and schema without partial writes', (t) => {
   const { root, task } = prepare(t);
-  assert.equal(task.schema_version, 4);
-  assert.ok(task.files.every((f) => f.id && f.path && !('source' in f)));
+  assert.equal(task.schema_version, 5);
+  assert.ok(task.files.every((f) => !('id' in f) && f.path && !('source' in f)));
   assert.equal('generation' in task, false);
   const omitted = initialResult(task);
   omitted.clusters[0].files.pop();
@@ -47,17 +47,17 @@ test('one initial result enforces coverage, identity, ownership and schema witho
   assert.equal(apply(root, task, duplicate).json.error.code, 'DUPLICATE_TARGET');
   const invalidOwner = initialResult(task);
   const files = invalidOwner.clusters[0].files;
-  files[0].highlights = [{ id: task.files[1].nodes[0].id, instructions: 'Wrong file' }];
-  assert.equal(apply(root, task, invalidOwner).json.error.code, 'INVALID_HIGHLIGHT');
+  files[0].highlights = [{ ...task.files[1].nodes[0], instructions: 'Wrong file' }];
+  assert.equal(apply(root, task, invalidOwner).json.error.code, 'NOT_FOUND');
   const unknown = initialResult(task);
-  unknown.clusters[0].files[0].id = '00000000-0000-4000-8000-000000000001';
+  unknown.clusters[0].files[0].path = 'missing.ts';
   assert.equal(apply(root, task, unknown).json.error.code, 'NOT_FOUND');
   assert.equal(apply(root, task, { ...initialResult(task), edges: [] }).json.error.code, 'SCHEMA_INVALID');
   const missingPurpose = initialResult(task);
   missingPurpose.clusters[0].files[0].instructions = undefined;
   assert.equal(apply(root, task, missingPurpose).json.error.code, 'MISSING_SEMANTICS');
   const missingNode = initialResult(task);
-  missingNode.clusters[0].files[0].highlights = [{ id: task.files[0].nodes.at(-1).id }];
+  missingNode.clusters[0].files[0].highlights = [{ ...task.files[0].nodes.at(-1) }];
   assert.equal(apply(root, task, missingNode).json.error.code, 'MISSING_SEMANTICS');
   unpublished(root);
 });
@@ -75,7 +75,7 @@ test('initial file and stdin results exceed the patch limit and replay after pub
   changed.clusters[0].instructions = 'Different result';
   assert.equal(apply(root, task, changed).json.error.code, 'VERSION_CONFLICT');
   const query = runCli(['query', 'map_overview', '--root', root]).json;
-  assert.equal(query.schema_version, 4);
+  assert.equal(query.schema_version, 5);
   assert.equal(query.physical_index.physical_revision, 1);
   const base = JSON.parse(Buffer.from(query.base, 'base64url'));
   assert.equal(base.physical_revision, 1);
@@ -112,13 +112,13 @@ test('current doc comments fill selected descriptions and retain their provenanc
   const task = JSON.parse(readFileSync(resumed.json.task_file, 'utf8'));
   const result = initialResult(task, { fileSemantics: false });
   const file = task.files.find((f) => f.path === 'docs.ts');
-  const selected = result.clusters[0].files.find((f) => f.id === file.id);
+  const selected = result.clusters[0].files.find((f) => f.path === file.path);
   selected.important = true;
-  selected.highlights = [{ id: file.nodes[0].id }];
+  selected.highlights = [{ ...file.nodes[0] }];
   const accepted = apply(root, task, result);
   assert.equal(accepted.code, 0, accepted.stdout);
   sql(root, (db) => {
-    for (const id of [file.id, file.nodes[0].id]) {
+    for (const { node_id: id } of db.prepare("SELECT n.node_id FROM nodes n LEFT JOIN files f ON n.node_id = f.file_id WHERE f.path = 'docs.ts' OR n.name = 'documented'").all()) {
       const semantic = db.prepare('SELECT instructions, instructions_source FROM semantics WHERE node_id = ?').get(id);
       assert.ok(semantic.instructions.includes('instructions'));
       assert.equal(semantic.instructions_source, 'doc_comment');
@@ -145,7 +145,7 @@ test('v2 indices migrate with a backup, keep both revisions and supersede old wo
   const oldBase = Buffer.from(JSON.stringify({ schema_version: 2, workspace_id: query.json.workspace_id, generation: 7, semantic_revision: 4 })).toString('base64url');
   assert.equal(runCli(['annotate', '--root', ws.root, '--apply', '--base', oldBase, '--input', '-'], { input: '[]' }).json.error.code, 'INVALID_BASE');
   sql(ws.root, (db) => {
-    assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4');
+    assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '5');
     assert.equal(db.prepare("SELECT state FROM semantic_tasks WHERE worklist_id = 'old'").get().state, 'superseded');
     assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'bootstrap_chunks'").get(), undefined);
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
