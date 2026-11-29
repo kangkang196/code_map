@@ -437,14 +437,12 @@ export function writeFacts(db: Database, opts: WriteFactsOptions): FactWriteResu
       if (!liveNodeIds.has(nodeId)) continue;
       const reviewStatus = invalidatedSet.has(nodeId) ? 'needs_review' : String(s.review_status ?? 'current');
       db.run(
-        `INSERT INTO semantics (node_id, purpose, content, tags, purpose_source, content_source, dependency_fingerprint, review_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO semantics (node_id, instructions, tags, instructions_source, dependency_fingerprint, review_status)
+         VALUES (?, ?, ?, ?, ?, ?)`,
         nodeId,
-        s.purpose ?? null,
-        s.content ?? null,
+        s.instructions ?? null,
         s.tags ?? null,
-        s.purpose_source ?? null,
-        s.content_source ?? null,
+        s.instructions_source ?? null,
         s.dependency_fingerprint ?? null,
         reviewStatus,
       );

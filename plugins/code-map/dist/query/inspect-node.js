@@ -1,4 +1,4 @@
-// map_inspect_node: a node's purpose, signature, definition location and direct relations.
+// map_inspect_node: a node's instructions, signature, definition location and direct relations.
 // Selector is one of target_id | target_ids | query. `query` resolves by qualified or short
 // name (optionally limited to a file); multiple matches return candidate ids rather than a
 // guess. Single target always inspects one hop; batch returns items in input order.

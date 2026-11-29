@@ -4,15 +4,15 @@ import { managedPath } from '../workspace/paths.js';
 import { extractFileDocComment, extractNodeDocComment } from './comments.js';
 export const PATCH_MAX_BYTES = 64 * 1024;
 export const INITIAL_MAX_BYTES = 16 * 1024 * 1024;
-const purpose = z.string().trim().min(1).max(160);
+const instructions = z.string().trim().min(1).max(240);
 const location = z.strictObject({ path: z.string().min(1), start_line: z.number().int().positive().optional(), end_line: z.number().int().positive().optional() })
     .refine((v) => v.end_line === undefined || (v.start_line !== undefined && v.end_line >= v.start_line));
 const common = { locations: z.array(location).max(16).optional() };
-export const OperationSchema = z.discriminatedUnion('op', [
-    z.strictObject({ op: z.literal('cluster'), key: z.string().trim().min(1).max(160), name: z.string().trim().min(1).max(160).optional(), purpose: purpose.optional(), remove: z.boolean().optional(), ...common }),
-    z.strictObject({ op: z.literal('file'), id: z.uuid(), cluster: z.string().min(1).optional(), important: z.boolean().optional(), purpose: purpose.max(96).optional(), content: z.string().max(240).optional(), ...common }),
-    z.strictObject({ op: z.literal('node'), id: z.uuid(), important: z.boolean().optional(), purpose: purpose.max(96).optional(), ...common }),
-    z.strictObject({ op: z.literal('keep'), kind: z.enum(['cluster', 'file', 'node']), id: z.uuid(), ...common }),
+const action = z.enum(['create', 'update', 'delete', 'keep']);
+export const OperationSchema = z.discriminatedUnion('object', [
+    z.strictObject({ op: action, object: z.literal('cluster'), key: z.string().trim().min(1).max(160), name: z.string().trim().min(1).max(160).optional(), instructions: instructions.optional(), ...common }),
+    z.strictObject({ op: action, object: z.literal('file'), id: z.uuid(), cluster: z.string().min(1).optional(), instructions: instructions.optional(), ...common }),
+    z.strictObject({ op: action, object: z.literal('node'), id: z.uuid(), instructions: instructions.optional(), ...common }),
 ]);
 export const PatchSchema = z.array(OperationSchema);
 export const OPERATION_JSON_SCHEMA = z.toJSONSchema(PatchSchema);
@@ -20,13 +20,12 @@ export const InitialSchema = z.strictObject({
     clusters: z.array(z.strictObject({
         key: z.string().trim().min(1).max(160),
         name: z.string().trim().min(1).max(160),
-        purpose,
+        instructions,
         files: z.array(z.strictObject({
             id: z.uuid(),
             important: z.boolean().optional(),
-            purpose: purpose.max(96).optional(),
-            content: z.string().max(240).optional(),
-            highlights: z.array(z.strictObject({ id: z.uuid(), purpose: purpose.max(96).optional() })).max(8).optional(),
+            instructions: instructions.optional(),
+            highlights: z.array(z.strictObject({ id: z.uuid(), instructions: instructions.optional() })).max(8).optional(),
         })).min(1),
     })).min(1),
 });
@@ -53,7 +52,7 @@ export function normalizeInitial(db, input, root) {
         if (clusters.has(cluster.key))
             throw new ApplyError('DUPLICATE_TARGET', `duplicate Cluster key: ${cluster.key}`);
         clusters.add(cluster.key);
-        operations.push({ op: 'cluster', key: cluster.key, name: cluster.name, purpose: cluster.purpose });
+        operations.push({ op: 'create', object: 'cluster', key: cluster.key, name: cluster.name, instructions: cluster.instructions });
         for (const file of cluster.files) {
             const path = files.get(file.id);
             if (!path)
@@ -63,17 +62,16 @@ export function normalizeInitial(db, input, root) {
             seen.add(file.id);
             let text;
             const source = () => text ??= readFileSync(managedPath(root, path), 'utf8');
-            const filePurpose = file.important ? file.purpose ?? extractFileDocComment(source())?.slice(0, 96) ?? undefined : file.purpose;
-            operations.push({ op: 'file', id: file.id, cluster: cluster.key, important: file.important ?? false,
-                purpose: filePurpose, content: file.important ? file.content || filePurpose : file.content });
-            sources.set(file.id, { purpose: file.purpose ? 'agent' : 'doc_comment', content: file.content ? 'agent' : 'doc_comment' });
+            const fileInstructions = file.important ? file.instructions ?? extractFileDocComment(source())?.slice(0, 240) ?? undefined : file.instructions;
+            operations.push({ op: file.important ? 'create' : 'update', object: 'file', id: file.id, cluster: cluster.key, instructions: fileInstructions });
+            sources.set(file.id, file.instructions ? 'agent' : 'doc_comment');
             for (const highlight of file.highlights ?? []) {
                 const node = nodes.get(highlight.id);
                 if (!node || node.file_id !== file.id)
                     throw new ApplyError('INVALID_HIGHLIGHT', `node ${highlight.id} is not defined in file ${file.id}`);
-                const nodePurpose = highlight.purpose ?? extractNodeDocComment(source(), node.start_line) ?? undefined;
-                operations.push({ op: 'node', id: highlight.id, important: true, purpose: nodePurpose });
-                sources.set(highlight.id, { purpose: highlight.purpose ? 'agent' : 'doc_comment' });
+                const nodeInstructions = highlight.instructions ?? extractNodeDocComment(source(), node.start_line)?.slice(0, 240) ?? undefined;
+                operations.push({ op: 'create', object: 'node', id: highlight.id, instructions: nodeInstructions });
+                sources.set(highlight.id, highlight.instructions ? 'agent' : 'doc_comment');
             }
         }
     }

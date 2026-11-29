@@ -1,6 +1,6 @@
-# Code Map Query & Maintenance Protocol (v3)
+# Code Map Query & Maintenance Protocol (v4)
 
-Schema version is `3`. Old version fields and semantic patch envelopes are rejected.
+Schema version is `4`. Old version fields and semantic patch envelopes are rejected.
 Paths are workspace-relative with `/`. File and Node IDs are indexer-issued UUIDs.
 CLI and optional stdio MCP use the same query entry and validators.
 
@@ -15,8 +15,8 @@ Every response contains `schema_version`, `workspace_id`, `physical_index` (`sta
 `physical_revision`), `semantic_revision`, `base`, result `status`, `coverage`, `maintenance`, `page`
 and bounded `diagnostics`. A single result uses `focus`; lists and batches use `items`.
 
-`semantics` contains the saved `purpose` (and file `content`), field sources for files/Nodes,
-and a separate state:
+`semantics` has the same shape for Clusters, files and Nodes: `instructions`,
+`instructions_source` and `status`. Instructions describe the code, not commands to execute. States:
 
 - `reviewed`: the selected description matches its accepted physical baseline.
 - `needs_review`: relevant facts changed since acceptance.
@@ -48,7 +48,7 @@ paths and out-of-root paths are rejected.
 
 Selector is one of `scope_path` | `file_ids` | `paths` (default `scope_path="."`). `file_ids`
 and `paths` take 1-32 items per batch. Each file item: `file_id`, `path`, `language`,
-`parse_status`, `cluster_id`, `important`, `semantics` (`status`, `purpose`, `content`),
+`parse_status`, `cluster_id`, `important`, `semantics` (`status`, `instructions`, `instructions_source`),
 `highlights` (`node_id`, `name`, `kind`, `semantics`),
 `navigation_status` (`ok`/`empty`/`pending`) and `pending_highlight_count`. Batch items carry a
 `request` key and an independent `status`; a single miss returns `NOT_FOUND` while the rest
@@ -102,19 +102,19 @@ Read source with ordinary host tools; normal map queries remain gated before pub
 Return one semantic tree. IDs below are illustrative; use those supplied by the task.
 
 ```json
-{"clusters":[{"key":"orders","name":"Orders","purpose":"Handle order creation","files":[
+{"clusters":[{"key":"orders","name":"Orders","instructions":"Handle order creation","files":[
   {"id":"00000000-0000-4000-8000-000000000001","important":true,
-   "purpose":"Provide order creation","content":"Validate and save orders",
-   "highlights":[{"id":"00000000-0000-4000-8000-000000000002","purpose":"Create an order"}]},
+   "instructions":"Validate and save orders",
+   "highlights":[{"id":"00000000-0000-4000-8000-000000000002","instructions":"Create an order"}]},
   {"id":"00000000-0000-4000-8000-000000000003"}
 ]}]}
 ```
 
 Each included file must appear exactly once under a Cluster. Only selected files require
 descriptions. Ordinary files may have selected Nodes. Highlights use Node UUIDs and require
-definitions in the containing file, maximum eight. Cluster purposes: 160 characters; file
-purpose: 96; file content: 240; Node purpose: 96. Current doc comments may fill missing selected
-descriptions with `doc_comment` provenance. Unknown fields and references are rejected.
+definitions in the containing file, maximum eight. All three object types use one trimmed,
+nonempty `instructions` string, maximum 240 characters. Current doc comments may fill missing
+selected descriptions with `doc_comment` provenance. Unknown fields and references are rejected.
 
 Submit the one UTF-8 document with
 `annotate --root PATH --apply --base BASE --input FILE|-`. Initial results allow 16 MiB.
@@ -137,22 +137,29 @@ Both inputs accept one UTF-8 JSON array, at most 64 KiB including file input.
 
 ```json
 [
-  {"op":"cluster","key":"payments","purpose":"Handle payment authorization"},
-  {"op":"file","id":"00000000-0000-4000-8000-000000000004","cluster":"payments"},
-  {"op":"node","id":"00000000-0000-4000-8000-000000000005","important":true,"purpose":"Authorize payment"},
-  {"op":"keep","kind":"cluster","id":"00000000-0000-4000-8000-000000000001"}
+  {"op":"create","object":"cluster","key":"payments","instructions":"Handle payment authorization"},
+  {"op":"update","object":"file","id":"00000000-0000-4000-8000-000000000004","cluster":"payments"},
+  {"op":"create","object":"node","id":"00000000-0000-4000-8000-000000000005","instructions":"Authorize payment"},
+  {"op":"keep","object":"cluster","key":"orders"}
 ]
 ```
 
-- `cluster`: unique `key`; optional `name`, `purpose` or `remove: true`. A new Cluster needs a
-  purpose and a final member in the same array. Removal requires zero final members.
-- `file`: `id`; optional Cluster key, `important`, `purpose` (96 chars), `content` (240 chars).
-  Classification alone requires no file purpose. Importance remains with the file when moved.
-- `node`: `id`; optional `important`, `purpose` (96 chars). Ownership comes from the index.
-- `keep`: `kind`, `id`; confirm the saved selected description against final current facts.
+`op` is `create`, `update`, `delete` or `keep`; `object` is `cluster`, `file` or `node`.
+Cluster targets use a unique logical `key`; file/Node targets use indexer-issued UUID `id`.
 
-A new importance selection requires a purpose in the same operation. Demotion clears public
-semantics. Each object permits one operation; keep cannot accompany a write to that object.
+| op | Cluster | File or Node |
+|---|---|---|
+| `create` | New key, required instructions, optional name; at least one final member in this array. | Select an existing physical object as important; required instructions. Reject an existing selection. |
+| `update` | Change name and/or instructions of an existing Cluster. | Change instructions of a selected object; files may also change Cluster key via `cluster`. Classification alone needs no selection or instructions. |
+| `delete` | Remove an existing Cluster with zero final members. | Remove the importance/highlight selection and its instructions; retain physical facts and file membership. |
+| `keep` | Confirm saved instructions against final facts. | Confirm an existing selected description against final facts. |
+
+Instructions are at most 240 characters for every object type. Create/delete file or Node
+never creates/deletes source facts: sync owns physical existence and Node-to-file ownership.
+File demotion does not demote its highlighted Nodes. A file move preserves its importance;
+classification alone does not confirm saved instructions. `update` needs at least one change
+field; `keep` and `delete` accept no change fields. Only initial trees use `important` booleans.
+Each object permits one operation; keep cannot accompany another operation on that object.
 Optional `locations` are `{path,start_line?,end_line?}` references to additional included
 source, never copied snippets. Paths, line ranges and automatic scope are checked.
 
@@ -188,3 +195,20 @@ That Agent returns only an operation array. Only the bound continuation's nullab
 `last_assistant_message` is parsed; ordinary chat is not a patch. Both routes use the same
 executor and CLI. Invalid, missing, oversized or conflicting results leave baseline work.
 Actual failed/limited tasks do not automatically repeat at the same version pair.
+
+## Upgrade existing indexes
+
+Schema 1-3 upgrades to schema 4 on the next enabled-workspace query or write, with a leased,
+transactional SQLite backup. No initialization or fact rebuild is required. Existing IDs,
+assignments, importance, accepted baselines and both revisions are retained. Cluster/Node
+`purpose` becomes `instructions`; file `content` becomes `instructions`. File purpose is not
+used as a fallback. A selected file without old content stays missing until reviewed.
+File/Node provenance follows the corresponding old field. Live old columns are removed;
+all later writes and query responses use only the new semantic fields. Upgrade failures roll
+back; the backup preserves old fields. Old task bases and old result formats are rejected,
+and old-protocol tasks are superseded, including failed tasks that could block new work.
+
+A conflicting result writes nothing and advances no accepted baseline. At a later eligible
+normal Stop, the worklist is rebuilt from accepted baselines and the latest physical facts,
+including unfinished work. It does not accumulate session deltas or rebase the old result.
+Failed/limited tasks at an unchanged version pair retain the existing no-repeat policy.

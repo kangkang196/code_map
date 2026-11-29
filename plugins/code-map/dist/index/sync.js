@@ -177,8 +177,12 @@ function importRebuiltFacts(db, result) {
     db.db.exec('PRAGMA defer_foreign_keys = ON');
     for (const table of [...FACT_TABLES].reverse())
         db.db.exec(`DELETE FROM main.${table}`);
-    for (const table of FACT_TABLES)
-        db.db.exec(`INSERT INTO main.${table} SELECT * FROM rebuilt.${table}`);
+    for (const table of FACT_TABLES) {
+        // Upgraded tables can have a different physical column order than a fresh staging DB.
+        const columns = db.all(`PRAGMA table_info(${table})`)
+            .map(({ name }) => `"${name.replace(/"/g, '""')}"`).join(', ');
+        db.db.exec(`INSERT INTO main.${table} (${columns}) SELECT ${columns} FROM rebuilt.${table}`);
+    }
     return result;
 }
 function stageRebuild(env, lease, manifest, factFiles, commit) {
@@ -200,7 +204,7 @@ function stageRebuild(env, lease, manifest, factFiles, commit) {
         try {
             result = staged.transaction(() => {
                 for (const cluster of clusters) {
-                    staged.run('INSERT INTO clusters (cluster_id, key, name, purpose, cluster_type, semantic_status, dependency_fingerprint, review_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', cluster.cluster_id, cluster.key, cluster.name, cluster.purpose, cluster.cluster_type, cluster.semantic_status, cluster.dependency_fingerprint, cluster.review_status);
+                    staged.run('INSERT INTO clusters (cluster_id, key, name, instructions, cluster_type, semantic_status, dependency_fingerprint, review_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', cluster.cluster_id, cluster.key, cluster.name, cluster.instructions, cluster.cluster_type, cluster.semantic_status, cluster.dependency_fingerprint, cluster.review_status);
                 }
                 return writeFacts(staged, { workspaceId: state.workspace_id, manifestFiles: manifest.files, factFiles, registry: env.registry, reuse });
             });

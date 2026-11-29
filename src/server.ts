@@ -70,7 +70,7 @@ export function createServer(): McpServer {
     'map_browse_files',
     {
       title: 'Code Map Browse Files',
-      description: 'File details with purpose, content and highlight navigation. Choose one of scope_path, file_ids or paths (default scope_path="."). file_ids/paths take 1-32 items.',
+      description: 'File details with instructions and highlight navigation. Choose one of scope_path, file_ids or paths (default scope_path="."). file_ids/paths take 1-32 items.',
       inputSchema: querySchemas.map_browse_files,
     },
     handle(queryCommands.map_browse_files),
@@ -80,7 +80,7 @@ export function createServer(): McpServer {
     'map_inspect_node',
     {
       title: 'Code Map Inspect Node',
-      description: 'A node purpose, signature, definition location and direct in/out relations. Choose one of target_id, target_ids (1-32) or query (optionally limited by file_id).',
+      description: 'A node instructions, signature, definition location and direct in/out relations. Choose one of target_id, target_ids (1-32) or query (optionally limited by file_id).',
       inputSchema: querySchemas.map_inspect_node,
     },
     handle(queryCommands.map_inspect_node),

@@ -1,4 +1,4 @@
-// SQLite storage adapter: schema 3, WAL, foreign keys, busy timeout and read snapshots.
+// SQLite storage adapter: schema 4, WAL, foreign keys, busy timeout and read snapshots.
 // All transactional behaviour (facts, semantics, cluster assignment, lease fencing) is
 // funnelled through here so the CLI, MCP server and hooks share one update path.
 
@@ -8,8 +8,8 @@ import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { acquireLease, assertLeaseValid, releaseLease } from './lease.js';
 
-export const SCHEMA_VERSION = 3;
-export const PROTOCOL_VERSION = 3;
+export const SCHEMA_VERSION = 4;
+export const PROTOCOL_VERSION = 4;
 
 /**
  * IDs, paths, hashes and descriptions are TEXT; coordinates, versions and
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS clusters (
   cluster_id           TEXT PRIMARY KEY,
   key                  TEXT,
   name                 TEXT NOT NULL,
-  purpose              TEXT,
+  instructions         TEXT,
   cluster_type         TEXT NOT NULL DEFAULT 'normal',
   semantic_status      TEXT NOT NULL DEFAULT 'pending',
   dependency_fingerprint TEXT,
@@ -127,11 +127,9 @@ CREATE TABLE IF NOT EXISTS diagnostics (
 
 CREATE TABLE IF NOT EXISTS semantics (
   node_id              TEXT PRIMARY KEY,
-  purpose              TEXT,
-  content              TEXT,
+  instructions         TEXT,
   tags                 TEXT,
-  purpose_source       TEXT,
-  content_source       TEXT,
+  instructions_source  TEXT,
   dependency_fingerprint TEXT,
   review_status        TEXT NOT NULL DEFAULT 'current',
   FOREIGN KEY (node_id) REFERENCES nodes(node_id) ON DELETE CASCADE
@@ -274,10 +272,28 @@ export class Database {
             this.db.exec(`DROP TABLE IF EXISTS ${table}`);
           }
           this.db.exec("DELETE FROM meta WHERE key LIKE 'bootstrap-batch:%'");
+          const columns = (table: string) => this.all<{ name: string }>(`PRAGMA table_info(${table})`).map((c) => c.name);
+          if (columns('clusters').includes('purpose')) this.db.exec('ALTER TABLE clusters RENAME COLUMN purpose TO instructions');
+          const semanticColumns = columns('semantics');
+          if (semanticColumns.includes('purpose')) {
+            this.db.exec('ALTER TABLE semantics RENAME COLUMN purpose TO instructions');
+            if (semanticColumns.includes('purpose_source')) {
+              this.db.exec('ALTER TABLE semantics RENAME COLUMN purpose_source TO instructions_source');
+            } else {
+              this.db.exec('ALTER TABLE semantics ADD COLUMN instructions_source TEXT');
+            }
+            // Files use their old content; declarations use their old purpose. No source rebuild.
+            this.db.exec(`UPDATE semantics SET instructions = ${semanticColumns.includes('content') ? 'content' : 'NULL'},
+              instructions_source = ${semanticColumns.includes('content_source') ? 'content_source' : 'NULL'}
+              WHERE node_id IN (SELECT file_id FROM files)`);
+            for (const name of ['content', 'content_source']) {
+              if (semanticColumns.includes(name)) this.db.exec(`ALTER TABLE semantics DROP COLUMN ${name}`);
+            }
+          }
         }
         this.db.exec(DDL);
         this.db.exec(`UPDATE workspace_state SET schema_version = ${SCHEMA_VERSION};
-          UPDATE semantic_tasks SET state = 'superseded' WHERE state IN ('pending','running','awaiting_result');
+          UPDATE semantic_tasks SET state = 'superseded' WHERE state <> 'superseded';
           DELETE FROM maintenance WHERE status IN ('open','prepared')`);
         this.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", String(SCHEMA_VERSION));
       });

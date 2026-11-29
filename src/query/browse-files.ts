@@ -1,4 +1,4 @@
-// map_browse_files: file details with purpose, content and highlight navigation.
+// map_browse_files: file details with instructions and highlight navigation.
 // Selector is one of scope_path | file_ids | paths (default scope_path="."). file_ids and
 // paths take 1-32 items per batch; each batch item carries its request key and an independent
 // status so a single miss returns NOT_FOUND while the rest continue.
@@ -49,7 +49,7 @@ function loadFileDetail(ctx: QueryContext, fileId: string): FileDetail | null {
     fileId,
   );
   if (!f) return null;
-  const highlights = ctx.db.all<{ node_id: string; display_order: number; name: string; kind: string; purpose: string | null; purpose_source: string | null; review_status: string }>(
+  const highlights = ctx.db.all<{ node_id: string; display_order: number; name: string; kind: string }>(
     `SELECT fh.node_id, fh.display_order, n.name, n.kind
        FROM file_highlights fh JOIN nodes n ON n.node_id = fh.node_id
       WHERE fh.file_id = ? ORDER BY fh.display_order`,

@@ -1,4 +1,4 @@
-// map_browse_files: file details with purpose, content and highlight navigation.
+// map_browse_files: file details with instructions and highlight navigation.
 // Selector is one of scope_path | file_ids | paths (default scope_path="."). file_ids and
 // paths take 1-32 items per batch; each batch item carries its request key and an independent
 // status so a single miss returns NOT_FOUND while the rest continue.

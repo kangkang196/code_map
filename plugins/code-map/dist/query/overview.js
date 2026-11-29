@@ -21,7 +21,7 @@ export function mapOverview(input, prepared) {
             };
             const offset = resolveCursorOffset(input.cursor, cursorCtx);
             if (input.cluster_id) {
-                const cluster = ctx.db.get('SELECT cluster_id, name, purpose, review_status FROM clusters WHERE cluster_id = ?', input.cluster_id);
+                const cluster = ctx.db.get('SELECT cluster_id, name, instructions, review_status FROM clusters WHERE cluster_id = ?', input.cluster_id);
                 if (!cluster)
                     throw new QueryError('NOT_FOUND', `unknown cluster_id: ${input.cluster_id}`, 2, 'call map_overview with only root to list clusters');
                 const members = ctx.db.all(`SELECT f.file_id, f.path FROM files f
@@ -39,7 +39,7 @@ export function mapOverview(input, prepared) {
                 const { included, page } = fitItems({ base: baseWith(ctx, base, freshness), items: rows, offset, maxBytes, ctx: cursorCtx, sortKeyOf: (r) => r.path });
                 return { ...ctx.envelope({ status: 'ok', freshness, page }), ...base, items: included };
             }
-            const clusters = ctx.db.all(`SELECT c.cluster_id, c.name, c.purpose, c.review_status,
+            const clusters = ctx.db.all(`SELECT c.cluster_id, c.name, c.instructions, c.review_status,
                 (SELECT COUNT(*) FROM files f WHERE f.cluster_id = c.cluster_id) AS member_count
            FROM clusters c ORDER BY c.name, c.cluster_id`).map((r) => ({ cluster_id: r.cluster_id, name: r.name, member_count: Number(r.member_count), semantics: ctx.semantics('cluster', r.cluster_id) }));
             const base = { mode: 'clusters' };

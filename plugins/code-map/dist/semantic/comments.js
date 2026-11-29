@@ -1,4 +1,4 @@
-/** Extract a leading file comment / module docstring as a fallback purpose. */
+/** Extract a leading file comment / module docstring as a fallback instructions. */
 export function extractFileDocComment(text) {
     const lines = text.split(/\r?\n/);
     for (const raw of lines.slice(0, 30)) {

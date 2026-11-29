@@ -43,7 +43,7 @@ test('map_overview returns clusters at physical_revision 1', async () => {
   const res = await client.callTool({ name: 'map_overview', arguments: { root: ws.root } });
   assert.ok(!res.isError, payload(res));
   const data = payload(res);
-  assert.equal(data.schema_version, 3);
+  assert.equal(data.schema_version, 4);
   assert.equal(data.physical_index.physical_revision, 1);
   assert.equal(data.status, 'ok');
   assert.equal(data.items.length, 1);

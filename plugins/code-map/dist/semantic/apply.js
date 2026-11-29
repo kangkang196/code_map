@@ -102,46 +102,54 @@ export function applyPatch(db, rawJson, originalBase) {
             };
             // Resolve/create all Cluster keys before assignments, independent of operation order.
             for (const op of operations)
-                if (op.op === 'cluster') {
+                if (op.object === 'cluster') {
                     const cluster = db.get('SELECT cluster_id, cluster_type FROM clusters WHERE key = ?', op.key);
                     if (cluster?.cluster_type === 'pending')
                         throw new ApplyError('SYSTEM_CLUSTER', 'the unassigned group is managed by the indexer');
+                    if (op.op === 'create' && cluster)
+                        throw new ApplyError('ALREADY_EXISTS', `Cluster already exists: ${op.key}`);
+                    if (op.op !== 'create' && !cluster)
+                        throw new ApplyError('NOT_FOUND', `unknown Cluster: ${op.key}`);
                     const id = cluster?.cluster_id ?? randomUUID();
                     checkTarget('cluster', id, !cluster);
                     if (!cluster) {
-                        if (!op.purpose || op.remove)
-                            throw new ApplyError('CLUSTER_NO_PURPOSE', 'a new Cluster needs a purpose and members');
-                        db.run("INSERT INTO clusters (cluster_id, key, name, purpose) VALUES (?, ?, ?, ?)", id, op.key, op.name ?? op.key, op.purpose);
+                        if (!op.instructions)
+                            throw new ApplyError('MISSING_SEMANTICS', 'a new Cluster needs instructions and members');
+                        db.run('INSERT INTO clusters (cluster_id, key, name, instructions) VALUES (?, ?, ?, ?)', id, op.key, op.name ?? op.key, op.instructions);
                         newClusters.add(id);
                     }
                     targets.set(op, { kind: 'cluster', id });
                 }
             for (const op of operations) {
-                const kind = op.op === 'keep' ? op.kind : op.op;
-                const id = op.op === 'cluster' ? targets.get(op).id : op.id;
-                if (op.op !== 'cluster')
+                const kind = op.object;
+                const id = op.object === 'cluster' ? targets.get(op).id : op.id;
+                if (op.object !== 'cluster')
                     checkTarget(kind, id);
                 targets.set(op, { kind, id });
                 const key = `${kind}:${id}`;
+                const hasChanges = op.instructions !== undefined || (op.object === 'cluster' && op.name !== undefined) ||
+                    (op.object === 'file' && op.cluster !== undefined);
+                if (['keep', 'delete'].includes(op.op) && hasChanges)
+                    throw new ApplyError('SCHEMA_INVALID', `${op.op} cannot include changes`);
+                if (op.op === 'update' && !hasChanges)
+                    throw new ApplyError('SCHEMA_INVALID', 'update requires changes; use keep to confirm instructions');
                 if (op.op === 'keep') {
                     const object = before.get(key);
-                    if (!object.selected || !object.purpose)
-                        throw new ApplyError('MISSING_SEMANTICS', 'keep requires an existing selected description');
+                    if (!object.selected || !object.instructions)
+                        throw new ApplyError('MISSING_SEMANTICS', 'confirmation requires existing selected instructions');
                     reviewed.add(key);
                 }
-                else if (op.op === 'cluster') {
-                    if (op.remove && (op.purpose !== undefined || op.name !== undefined))
-                        throw new ApplyError('SCHEMA_INVALID', 'remove cannot include description changes');
-                    if (!op.remove) {
-                        db.run('UPDATE clusters SET name = COALESCE(?, name), purpose = COALESCE(?, purpose) WHERE cluster_id = ?', op.name ?? null, op.purpose ?? null, id);
-                        if (op.purpose !== undefined)
+                else if (op.object === 'cluster') {
+                    if (op.op !== 'delete') {
+                        db.run('UPDATE clusters SET name = COALESCE(?, name), instructions = COALESCE(?, instructions) WHERE cluster_id = ?', op.name ?? null, op.instructions ?? null, id);
+                        if (op.instructions !== undefined)
                             reviewed.add(key);
                     }
                     updated.clusters++;
                 }
                 else {
                     const object = before.get(key);
-                    if (op.op === 'file' && op.cluster !== undefined) {
+                    if (op.object === 'file' && op.cluster !== undefined) {
                         const cluster = db.get("SELECT cluster_id FROM clusters WHERE key = ? AND cluster_type <> 'pending'", op.cluster);
                         if (!cluster)
                             throw new ApplyError('UNKNOWN_CLUSTER', `unknown Cluster key ${op.cluster}`);
@@ -149,12 +157,14 @@ export function applyPatch(db, rawJson, originalBase) {
                         updated.assignments++;
                         structural.add(key);
                     }
-                    const selected = op.important ?? object.selected;
-                    if (selected && !object.selected && !op.purpose)
-                        throw new ApplyError('MISSING_SEMANTICS', 'selection requires a purpose in the same operation');
-                    if (!selected && (op.purpose !== undefined || ('content' in op && op.content !== undefined)))
-                        throw new ApplyError('NOT_SELECTED', 'select the object before writing semantics');
-                    if (op.important !== undefined) {
+                    if (op.op === 'create' && object.selected)
+                        throw new ApplyError('ALREADY_EXISTS', `selected semantics already exist: ${key}`);
+                    if (op.op === 'create' && !op.instructions)
+                        throw new ApplyError('MISSING_SEMANTICS', 'create requires instructions in the same operation');
+                    const selected = op.op === 'create' || (op.op === 'update' && object.selected);
+                    if (!selected && op.instructions !== undefined)
+                        throw new ApplyError('NOT_SELECTED', 'create the selection before updating instructions');
+                    if (op.op !== 'update') {
                         if (kind === 'file')
                             db.run('UPDATE files SET important = ? WHERE file_id = ?', Number(selected), id);
                         else if (selected) {
@@ -167,11 +177,9 @@ export function applyPatch(db, rawJson, originalBase) {
                     }
                     if (!selected)
                         db.run('DELETE FROM semantics WHERE node_id = ?', id);
-                    else if (op.purpose !== undefined || ('content' in op && op.content !== undefined)) {
-                        const content = 'content' in op ? op.content : undefined;
-                        db.run(`INSERT INTO semantics (node_id, purpose, content, purpose_source, content_source) VALUES (?, ?, ?, ?, ?)
-              ON CONFLICT(node_id) DO UPDATE SET purpose = COALESCE(excluded.purpose, semantics.purpose), content = COALESCE(excluded.content, semantics.content),
-              purpose_source = COALESCE(excluded.purpose_source, semantics.purpose_source), content_source = COALESCE(excluded.content_source, semantics.content_source)`, id, op.purpose ?? null, content ?? null, op.purpose === undefined ? null : sources.get(id)?.purpose ?? 'agent', content === undefined ? null : sources.get(id)?.content ?? 'agent');
+                    else if (op.instructions !== undefined) {
+                        db.run(`INSERT INTO semantics (node_id, instructions, instructions_source) VALUES (?, ?, ?)
+              ON CONFLICT(node_id) DO UPDATE SET instructions = excluded.instructions, instructions_source = excluded.instructions_source`, id, op.instructions, sources.get(id) ?? 'agent');
                         reviewed.add(key);
                     }
                     if (kind === 'file')
@@ -181,7 +189,7 @@ export function applyPatch(db, rawJson, originalBase) {
                 }
             }
             for (const op of operations)
-                if (op.op === 'cluster' && op.remove) {
+                if (op.object === 'cluster' && op.op === 'delete') {
                     const id = targets.get(op).id;
                     if (db.get('SELECT 1 FROM files WHERE cluster_id = ?', id))
                         throw new ApplyError('CLUSTER_NOT_EMPTY', 'cannot remove a Cluster with final members');

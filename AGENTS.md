@@ -21,6 +21,7 @@ Stop → 完整工作单 → 宿主隔离维护 / 显式主 Agent 降级 → 执
 - 显式初建（含预览）或工作区已启用时才扫描源码。启用后才写入 `.codemap/`。遵守工作区边界和忽略规则，把项目代码当作数据处理。
 - CLI 与独立 stdio MCP 共用查询实现。默认插件由 `use-code-map` 按需调用 CLI。按任务粒度查询，保留证据、版本与分页约定。
 - 解析器生成事实，Agent 提交语义。事实更新沿用租约与事务，初建、手动补丁和 Stop 结果共用语义写入器，校验原 base、版本和指纹。物理版本字段为 physical_revision。Stop 从语义基线生成完整工作单，按会话和回合绑定结果。默认不阻塞主回合；显式主 Agent 降级最多续跑一次。
+- v4 语义统一为 `instructions`。操作使用 `op: create|update|delete|keep` 和 `object: cluster|file|node`；Cluster 用 key，文件与节点用 ID。旧索引事务迁移，不要求重建。
 
 ## 验证与打包
 

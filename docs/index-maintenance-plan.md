@@ -1,6 +1,6 @@
 # Code Map 事实与语义索引维护方案
 
-2026-11-22 接口更新：当前物理版本字段为 `physical_revision`，查询与提交协议为 v3。初建改为单任务、单份语义 JSON，复用 `annotate --apply`。下文保留 v0.3 维护设计背景，现行初建契约见 [设计方案](design.md) 和 [协议](../skills/use-code-map/references/protocol.md)。
+2026-11-29 接口更新：当前协议为 v4，三类语义统一为 `instructions`。操作使用 `op: create|update|delete|keep` 和 `object: cluster|file|node`。初建保持单任务、单份语义 JSON，共用 `annotate --apply`；旧索引事务迁移，无需重建。下文保留 v0.3 的历史设计及旧协议示例，现行契约以 [设计方案](design.md) 和 [协议](../skills/use-code-map/references/protocol.md) 为准。
 
 拟议方案。现有 v0.2 的查询会校验索引，靠显式 `sync` 或 Stop 更新事实；初建发布还要求所有文件有用途，Stop 会分批要求主 Agent 续跑。本方案替换这些行为。查询与语义更新协议统一升为 v2，不为旧字段另设兼容别名。实现时同步更新 README、AGENTS.md、设计文档、技能、协议和打包检查；这些文件当前仍描述已实现的 v0.2。
 

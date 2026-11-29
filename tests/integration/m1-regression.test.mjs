@@ -58,7 +58,7 @@ test('full rebuild imports a staged database atomically while old read handles s
     assert.notEqual(failure.code, 0);
     assert.match(failure.json.error.message, /injected import failure/);
     assert.equal(writer.prepare('SELECT physical_revision FROM workspace_state').get().physical_revision, 1);
-    assert.equal(mapInspectNode({ root, target_id: old.node_id }).focus.semantics.purpose, old.semantics.purpose);
+    assert.equal(mapInspectNode({ root, target_id: old.node_id }).focus.semantics.instructions, old.semantics.instructions);
     writer.exec('DROP TRIGGER reject_rebuild');
     const rebuilt = success(cli(root, 'sync', '--rebuild'));
     assert.equal(rebuilt.status, 'rebuilt');
@@ -67,7 +67,7 @@ test('full rebuild imports a staged database atomically while old read handles s
     reader.exec('COMMIT');
     assert.equal(getVersion(), 2);
     const current = mapInspectNode({ root, target_id: old.node_id }).focus;
-    assert.equal(current.semantics.purpose, old.semantics.purpose);
+    assert.equal(current.semantics.instructions, old.semantics.instructions);
     assert.equal(current.out_edges.length, old.out_edges.length);
     assert.deepEqual(readdirSync(join(root, '.codemap', 'build')), []);
   } finally {
@@ -177,11 +177,11 @@ test('semantic operations bind the original base and validate included source re
     return cli(root, 'annotate', '--apply', '--base', base, '--input', file);
   };
   assert.equal(apply([], 'forged').json.error.code, 'INVALID_BASE');
-  assert.equal(apply([{ op: 'cluster', key: 'app', purpose: 'Revised', locations: [{ path: '../escape.ts' }] }]).json.error.code, 'INVALID_LOCATION');
-  const patch = [{ op: 'cluster', key: 'app', purpose: 'Revised' }];
+  assert.equal(apply([{ op: 'update', object: 'cluster', key: 'app', instructions: 'Revised', locations: [{ path: '../escape.ts' }] }]).json.error.code, 'INVALID_LOCATION');
+  const patch = [{ op: 'update', object: 'cluster', key: 'app', instructions: 'Revised' }];
   assert.equal(success(apply(patch)).applied, true);
   assert.equal(success(apply(patch)).already_applied, true);
-  assert.equal(apply([{ op: 'cluster', key: 'app', purpose: 'Different' }]).json.error.code, 'VERSION_CONFLICT');
+  assert.equal(apply([{ op: 'update', object: 'cluster', key: 'app', instructions: 'Different' }]).json.error.code, 'VERSION_CONFLICT');
 });
 
 test('trace pages include their edge evidence within the full byte budget', (t) => {

@@ -26,7 +26,7 @@ Choose the entry the task needs. The layers are knowledge views, not a required 
 Pass query fields other than root as UTF-8 JSON. `--input -` accepts standard input.
 Read source from returned locations and make your own Reading Plan.
 
-Every response uses schema 3 and binds `workspace_id`, `physical_index.physical_revision`,
+Every response uses schema 4 and binds `workspace_id`, `physical_index.physical_revision`,
 `semantic_revision` and `base`. `physical_index.status: "valid"` means the included source and
 configuration matched the index at verification. Object `semantics.status` separately reports
 `reviewed`, `needs_review`, `missing` or `not_selected`. Preserve that distinction.
@@ -46,8 +46,11 @@ node "<PLUGIN_ROOT>/dist/cli.mjs" annotate --root "<workspace>" --prepare [--sco
 node "<PLUGIN_ROOT>/dist/cli.mjs" annotate --root "<workspace>" --apply --base <BASE> --input -
 ```
 
-Return an operation array with `cluster`, `file`, `node` and `keep`. Use IDs returned by the
-indexer. `cluster` operations use a unique logical key. Include only the fields to change.
+Return an operation array with `op: create|update|delete|keep` and
+`object: cluster|file|node`. Cluster targets use `key`; files and Nodes use indexer-issued `id`.
+All descriptions use `instructions` (maximum 240 characters). Create/delete file or Node
+selects/deselects semantic importance, preserving physical facts. Keep confirms saved
+instructions against final facts and accepts no changes. Include only fields to change.
 Use the original `base` from a query or prepare. Never replace an old base with a new one
 while reusing an old result. Read [the protocol](references/protocol.md) for operations,
 bootstrap JSON, scope and validation details.

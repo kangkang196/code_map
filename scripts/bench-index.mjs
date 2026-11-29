@@ -74,8 +74,8 @@ try {
   // Synthetic semantics exercise the shared writer, not real Agent reasoning.
   const bootstrap = await measure(async () => {
     const task = initialTask(env.db);
-    const result = { clusters: [{ key: 'fixtures', name: 'Fixtures', purpose: 'Benchmark sources', files: task.files.map((f) => ({
-      id: f.id, important: true, purpose: 'Benchmark module', content: 'Exports fixture functions.',
+    const result = { clusters: [{ key: 'fixtures', name: 'Fixtures', instructions: 'Benchmark sources', files: task.files.map((f) => ({
+      id: f.id, important: true, instructions: 'Exports fixture functions.',
     })) }] };
     applyPatch(env.db, JSON.stringify(result), task.base);
   });

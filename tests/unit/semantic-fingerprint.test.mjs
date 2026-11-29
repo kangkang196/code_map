@@ -38,8 +38,14 @@ test('schema upgrade keeps a consistent v1 backup and does not infer file import
   const old = Database.open(path);
   old.run("INSERT INTO nodes (node_id, kind, name, qualified_name) VALUES ('f', 'file', 'a.ts', 'a.ts')");
   old.run("INSERT INTO files (file_id, path, file_hash, language) VALUES ('f', 'a.ts', 'hash', 'typescript')");
-  old.run("INSERT INTO semantics (node_id, purpose) VALUES ('f', 'legacy purpose')");
-  old.db.exec(`ALTER TABLE files DROP COLUMN important;
+  old.run("INSERT INTO semantics (node_id, instructions) VALUES ('f', 'legacy content')");
+  old.db.exec(`ALTER TABLE clusters RENAME COLUMN instructions TO purpose;
+    ALTER TABLE semantics RENAME COLUMN instructions TO purpose;
+    ALTER TABLE semantics RENAME COLUMN instructions_source TO purpose_source;
+    ALTER TABLE semantics ADD COLUMN content TEXT;
+    ALTER TABLE semantics ADD COLUMN content_source TEXT;
+    UPDATE semantics SET purpose = 'legacy purpose', content = 'legacy content';
+    ALTER TABLE files DROP COLUMN important;
     DROP TABLE semantic_baselines; DROP TABLE semantic_tasks;
     UPDATE meta SET value = '1' WHERE key = 'schema_version'`);
   old.close();
@@ -48,9 +54,10 @@ test('schema upgrade keeps a consistent v1 backup and does not infer file import
   assert.throws(() => upgraded.upgrade(), LeaseConflict);
   releaseLease(upgraded, active);
   upgraded.upgrade();
-  assert.equal(upgraded.get("SELECT value FROM meta WHERE key = 'schema_version'").value, '3');
+  assert.equal(upgraded.get("SELECT value FROM meta WHERE key = 'schema_version'").value, '4');
   assert.equal(upgraded.get('SELECT important FROM files').important, 0);
   assert.equal(semanticSnapshot(upgraded).get('file:f').semantics.status, 'not_selected');
+  assert.equal(upgraded.get('SELECT instructions FROM semantics').instructions, 'legacy content');
   upgraded.upgrade(); upgraded.close();
   const backups = readdirSync(root).filter((name) => name.endsWith('.bak'));
   assert.equal(backups.length, 1);

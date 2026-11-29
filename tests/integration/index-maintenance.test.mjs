@@ -48,7 +48,7 @@ test('default queries refresh pre-fix Python facts without source edits and rest
   assert.equal(current.physical_index.physical_revision, 2);
   assert.equal(current.semantic_revision, before.semantic_revision);
   assert.equal(current.focus.node_id, callerId);
-  assert.equal(current.focus.semantics.purpose, before.focus.semantics.purpose);
+  assert.equal(current.focus.semantics.instructions, before.focus.semantics.instructions);
   const edges = current.focus.out_edges.filter((edge) => edge.relation_type === 'CALLS' && edge.other_node_id === targetId);
   assert.equal(edges.length, 1);
   assert.equal(edges[0].evidence.path, 'replay.py');
@@ -124,7 +124,7 @@ test('bootstrap publishes ordinary files without descriptions while preserving i
   const result = await queryCommands.map_browse_files({ root: ws.root, paths: ['orders/service.py'] });
   assert.equal(result.items[0].important, false);
   assert.equal(result.items[0].semantics.status, 'not_selected');
-  assert.equal(result.items[0].semantics.purpose, null);
+  assert.equal(result.items[0].semantics.instructions, null);
   assert.ok(result.items[0].highlights.every((h) => h.semantics.status === 'reviewed'));
   assert.equal(runCli(['annotate', '--root', ws.root, '--prepare']).json.reviews.length, 0);
 });

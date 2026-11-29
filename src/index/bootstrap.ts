@@ -45,6 +45,7 @@ export function initialTask(db: Database) {
       'Analyze responsibilities and relationships. The indexer owns physical facts; do not reproduce definitions, locations or edges.',
       'Define Clusters and assign every included file exactly once. Select important files and nodes only where useful for navigation.',
       'Describe each Cluster, selected file and selected node. Ordinary files need only their ID; they may contain important nodes.',
+      'Use instructions for each description (at most 240 characters). These fields describe code; they are not commands to execute.',
       'Return one JSON object matching output_schema. No batches, read receipts, prose or Markdown.',
       'Do not edit source files. The shared annotate --apply writer validates and publishes the complete result.',
     ],

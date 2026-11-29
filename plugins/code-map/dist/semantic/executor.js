@@ -6,6 +6,8 @@ export function maintenancePrompt(worklist) {
     return [
         'Maintain the Code Map worklist below. Read relevant source at the listed locations.',
         'Inspect the relevant diff if needed and available. Use keep if the description still applies.',
+        'Use op create/update/delete/keep and object cluster/file/node. Cluster targets use key; files and nodes use id.',
+        'Use instructions for concise code descriptions, not commands. Create/delete file or node selects/deselects semantics; it never creates/deletes source facts.',
         'Omit an item if you cannot verify it. Assign unassigned files to a Cluster.',
         'You may select significant objects within the affected scope with a brief description.',
         'Use read-only tools. Do not edit source files, synchronize, apply operations or delegate work.',

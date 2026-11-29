@@ -5,16 +5,14 @@ export function fingerprint(value) {
 /** Read the review state committed atomically with facts, without loading the fact graph. */
 export function readSemantics(db, kind, id) {
     const row = kind === 'cluster'
-        ? db.get("SELECT cluster_type <> 'pending' AS selected, purpose, review_status FROM clusters WHERE cluster_id = ?", id)
+        ? db.get("SELECT cluster_type <> 'pending' AS selected, instructions, review_status, 'agent' AS instructions_source FROM clusters WHERE cluster_id = ?", id)
         : db.get(`SELECT ${kind === 'file' ? 'f.important' : 'EXISTS (SELECT 1 FROM file_highlights h WHERE h.node_id = n.node_id)'} AS selected,
-        s.purpose, s.content, s.purpose_source, s.content_source, s.review_status FROM nodes n
+        s.instructions, s.instructions_source, s.review_status FROM nodes n
         LEFT JOIN semantics s ON s.node_id = n.node_id LEFT JOIN files f ON f.file_id = n.node_id WHERE n.node_id = ?`, id);
     const selected = Boolean(row?.selected);
-    const purpose = selected ? row?.purpose ?? null : null;
-    const status = !selected ? 'not_selected' : !purpose ? 'missing' : row?.review_status === 'reviewed' ? 'reviewed' : 'needs_review';
-    return { status, purpose,
-        ...(kind !== 'cluster' ? { purpose_source: selected ? row?.purpose_source ?? null : null } : {}),
-        ...(kind === 'file' ? { content: selected ? row?.content ?? null : null, content_source: selected ? row?.content_source ?? null : null } : {}) };
+    const instructions = selected ? row?.instructions ?? null : null;
+    const status = !selected ? 'not_selected' : !instructions ? 'missing' : row?.review_status === 'reviewed' ? 'reviewed' : 'needs_review';
+    return { status, instructions, instructions_source: instructions ? row?.instructions_source ?? null : null };
 }
 /** Compare current normalized facts with accepted facts, never with the previous sync. */
 export function semanticSnapshot(db) {
@@ -40,7 +38,7 @@ export function semanticSnapshot(db) {
             list.push(f);
             membersByCluster.set(f.cluster_id, list);
         }
-    const descriptions = new Map(db.all('SELECT node_id, purpose, content, purpose_source, content_source FROM semantics').map((s) => [s.node_id, s]));
+    const descriptions = new Map(db.all('SELECT node_id, instructions, instructions_source FROM semantics').map((s) => [s.node_id, s]));
     const accepted = new Map(db.all('SELECT kind, id, fingerprint FROM semantic_baselines').map((r) => [`${r.kind}:${r.id}`, r.fingerprint]));
     const relations = new Map();
     const identity = (id) => {
@@ -60,15 +58,14 @@ export function semanticSnapshot(db) {
         }
     }
     const result = new Map();
-    const add = (kind, id, isSelected, facts, purpose, content) => {
+    const add = (kind, id, isSelected, facts, instructions) => {
         const key = `${kind}:${id}`;
         const hash = fingerprint(facts);
-        const status = !isSelected ? 'not_selected' : !purpose ? 'missing' : accepted.get(key) === hash ? 'reviewed' : 'needs_review';
+        const status = !isSelected ? 'not_selected' : !instructions ? 'missing' : accepted.get(key) === hash ? 'reviewed' : 'needs_review';
         const source = descriptions.get(id);
-        result.set(key, { kind, id, selected: isSelected, facts, fingerprint: hash, purpose, content,
-            semantics: { status, purpose: isSelected ? purpose : null,
-                ...(kind !== 'cluster' ? { purpose_source: isSelected ? source?.purpose_source ?? null : null } : {}),
-                ...(kind === 'file' ? { content: isSelected ? content ?? null : null, content_source: isSelected ? source?.content_source ?? null : null } : {}) } });
+        result.set(key, { kind, id, selected: isSelected, facts, fingerprint: hash, instructions,
+            semantics: { status, instructions: isSelected ? instructions : null,
+                instructions_source: isSelected && instructions ? kind === 'cluster' ? 'agent' : source?.instructions_source ?? null : null } });
     };
     for (const f of files) {
         const sem = descriptions.get(f.file_id);
@@ -76,19 +73,19 @@ export function semanticSnapshot(db) {
             syntax: f.parse_status === 'ok' ? f.dependency_fingerprint : f.file_hash,
             highlights: (highlightsByFile.get(f.file_id) ?? []).sort(),
             relations: (relations.get(f.file_id) ?? []).sort() };
-        add('file', f.file_id, Boolean(f.important), facts, sem?.purpose ?? null, sem?.content);
+        add('file', f.file_id, Boolean(f.important), facts, sem?.instructions ?? null);
     }
     for (const n of nodes) {
         if (['workspace', 'directory', 'file', 'resource'].includes(n.kind))
             continue;
         const file = byFile.get(owners.get(n.node_id) ?? '');
         add('node', n.node_id, selected.has(n.node_id), { path: file?.path, symbol: n.symbol_key, syntax: n.meaning_hash,
-            fallback: file?.parse_status !== 'ok' ? file?.file_hash : undefined, relations: (relations.get(n.node_id) ?? []).sort() }, descriptions.get(n.node_id)?.purpose ?? null);
+            fallback: file?.parse_status !== 'ok' ? file?.file_hash : undefined, relations: (relations.get(n.node_id) ?? []).sort() }, descriptions.get(n.node_id)?.instructions ?? null);
     }
-    for (const c of db.all('SELECT cluster_id, cluster_type, purpose FROM clusters ORDER BY cluster_id')) {
+    for (const c of db.all('SELECT cluster_id, cluster_type, instructions FROM clusters ORDER BY cluster_id')) {
         const members = (membersByCluster.get(c.cluster_id) ?? []).map((f) => ({ id: f.file_id, path: f.path,
             facts: result.get(`file:${f.file_id}`).fingerprint, important: Boolean(f.important) }));
-        add('cluster', c.cluster_id, c.cluster_type !== 'pending', { members }, c.purpose);
+        add('cluster', c.cluster_id, c.cluster_type !== 'pending', { members }, c.instructions);
     }
     return result;
 }

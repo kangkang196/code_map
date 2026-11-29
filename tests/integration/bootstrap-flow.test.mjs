@@ -45,7 +45,7 @@ test('bootstrap flow builds, publishes and queries a mixed TS/Python workspace',
   assert.equal(init.json.build_status, 'building');
   assert.equal(init.json.physical_revision, 0);
   const task = JSON.parse(readFileSync(init.json.task_file, 'utf8'));
-  assert.equal(task.schema_version, 3);
+  assert.equal(task.schema_version, 4);
   assert.equal(task.files.length, 5);
   assert.ok(task.files.every((f) => f.nodes.every((n) => n.id && n.qualified_name)));
   const pub = runCli(['annotate', '--root', root, '--apply', '--base', task.base, '--input', '-'], root, JSON.stringify(initialResult(task)));
@@ -74,7 +74,7 @@ test('bootstrap flow builds, publishes and queries a mixed TS/Python workspace',
   assert.equal(browse.status, 'ok');
   assert.equal(browse.items.length, 2);
   const service = browse.items.find((it) => it.path === 'orders/service.py');
-  assert.ok(service.semantics.purpose.includes('订单创建') || service.semantics.purpose.includes('文件用途'));
+  assert.ok(service.semantics.instructions.includes('订单创建') || service.semantics.instructions.includes('文件内容'));
   assert.ok(service.highlights.length >= 1);
 
   const inspect = mapInspectNode({ root, query: 'create_order' });
