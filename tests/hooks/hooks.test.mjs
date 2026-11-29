@@ -19,6 +19,7 @@ function sql(root, statement, ...args) {
   const db = new DatabaseSync(join(root, '.codemap', 'index.sqlite'));
   try { return db.prepare(statement).all(...args); } finally { db.close(); }
 }
+const keepOperation = (r) => ({ op: 'keep', object: r.kind, ...(r.kind === 'cluster' ? { key: r.key } : { id: r.id }) });
 const tasks = (root) => sql(root, 'SELECT * FROM semantic_tasks ORDER BY updated_at, worklist_id');
 const latest = (root) => tasks(root).at(-1);
 function edit(root) {
@@ -92,7 +93,7 @@ test('default Stop registers one complete worklist without blocking; later Stop 
   assert.deepEqual(hook(ws.root), {});
   assert.equal(latest(ws.root).state, 'pending');
   const worklist = JSON.parse(latest(ws.root).worklist);
-  assert.equal(worklist.schema_version, 3);
+  assert.equal(worklist.schema_version, 4);
   assert.equal(worklist.unassigned_files.length, 25);
   assert.ok(worklist.reviews.length > 0);
   assert.deepEqual(worklist.candidates, []);
@@ -113,7 +114,7 @@ test('explicit main route accepts only the bound Stop response and uses the shar
   const task = latest(ws.root); const work = JSON.parse(task.worklist);
   assert.deepEqual(hook(ws.root, 'stop', { session_id: 'other-session', turn_id: 'other-turn' }), {});
   assert.equal(latest(ws.root).state, 'awaiting_result');
-  const operations = work.reviews.map((r) => ({ op: 'keep', kind: r.kind, id: r.id }));
+  const operations = work.reviews.map((r) => (keepOperation(r)));
   assert.deepEqual(hook(ws.root, 'stop', { last_assistant_message: JSON.stringify(operations) }), {});
   assert.equal(latest(ws.root).state, 'awaiting_result');
   assert.deepEqual(hook(ws.root, 'stop', { stop_hook_active: true, last_assistant_message: JSON.stringify(operations) }), {});
@@ -125,7 +126,7 @@ test('explicit main route accepts only the bound Stop response and uses the shar
 
 test('nullable or invalid main results do not write semantics or parse ordinary chat as a patch', (t) => {
   const ws = buildPublishedWorkspace(); t.after(ws.cleanup);
-  assert.deepEqual(hook(ws.root, 'stop', { last_assistant_message: '[{"op":"cluster","key":"app","purpose":"ordinary chat"}]' }), {});
+  assert.deepEqual(hook(ws.root, 'stop', { last_assistant_message: '[{"op":"update","object":"cluster","key":"app","instructions":"ordinary chat"}]' }), {});
   assert.equal(tasks(ws.root).length, 0);
   mode(ws.root, 'main'); edit(ws.root); hook(ws.root);
   hook(ws.root, 'stop', { stop_hook_active: true, last_assistant_message: null });
@@ -138,7 +139,7 @@ test('nullable or invalid main results do not write semantics or parse ordinary 
 test('host waits for source completion, forks read-only history, clears its goal and closes the branch', async (t) => {
   const ws = buildPublishedWorkspace(); t.after(ws.cleanup); edit(ws.root); hook(ws.root);
   const work = JSON.parse(latest(ws.root).worklist);
-  const operations = JSON.stringify(work.reviews.map((r) => ({ op: 'keep', kind: r.kind, id: r.id })));
+  const operations = JSON.stringify(work.reviews.map((r) => (keepOperation(r))));
   const host = fakeHost(operations, { beforeResult: () => {
     assert.ok(sql(ws.root, 'SELECT expires_at FROM write_lease')[0].expires_at <= Date.now());
     assert.equal(latest(ws.root).state, 'running');
@@ -172,7 +173,7 @@ test('a host without goal deferral leaves work pending; recovery and version con
   assert.equal(latest(ws.root).state, 'pending');
   assert.ok(!incapable.calls.some((c) => c.method === 'thread/fork'));
   const work = JSON.parse(latest(ws.root).worklist);
-  const host = fakeHost(JSON.stringify(work.reviews.map((r) => ({ op: 'keep', kind: r.kind, id: r.id }))), { beforeResult: async () => {
+  const host = fakeHost(JSON.stringify(work.reviews.map((r) => (keepOperation(r)))), { beforeResult: async () => {
     writeFileSync(join(ws.root, 'later.ts'), 'export const later = 1;');
     await queryCommands.map_overview({ root: ws.root });
   } });
@@ -180,6 +181,12 @@ test('a host without goal deferral leaves work pending; recovery and version con
   await adapter.dispatch('session', 'turn');
   assert.equal(latest(ws.root).state, 'conflict');
   assert.equal(sql(ws.root, 'SELECT semantic_revision FROM workspace_state')[0].semantic_revision, 1);
+  assert.deepEqual(hook(ws.root, 'stop', { turn_id: 'after-conflict' }), {});
+  assert.equal(latest(ws.root).state, 'pending');
+  const refreshed = JSON.parse(latest(ws.root).worklist);
+  assert.equal(refreshed.base_physical_revision, 3);
+  assert.notEqual(refreshed.base, work.base);
+  assert.ok(refreshed.reviews.length > 0);
 });
 
 test('interrupted task recovery reuses the original base and timeout retains pending review', async (t) => {
@@ -206,17 +213,17 @@ test('automatic operations cannot change an unrelated Cluster member outside bas
   t.after(ws.cleanup);
   const file = (await queryCommands.map_browse_files({ root: ws.root, paths: ['quiet.ts'] })).items[0];
   const original = await queryCommands.map_overview({ root: ws.root });
-  const operations = [{ op: 'cluster', key: 'quiet', purpose: 'Independent code' },
-    { op: 'file', id: file.file_id, cluster: 'quiet', purpose: file.semantics.purpose },
-    { op: 'keep', kind: 'cluster', id: original.items[0].cluster_id }];
+  const operations = [{ op: 'create', object: 'cluster', key: 'quiet', instructions: 'Independent code' },
+    { op: 'update', object: 'file', id: file.file_id, cluster: 'quiet', instructions: file.semantics.instructions },
+    { op: 'keep', object: 'cluster', key: 'app' }];
   const applied = runCli(['annotate', '--root', ws.root, '--apply', '--base', original.base, '--input', '-'], { input: JSON.stringify(operations) });
   assert.equal(applied.code, 0, applied.stdout);
   edit(ws.root); hook(ws.root);
-  const host = fakeHost(JSON.stringify([{ op: 'file', id: file.file_id, purpose: 'Out of scope' }]));
+  const host = fakeHost(JSON.stringify([{ op: 'update', object: 'file', id: file.file_id, instructions: 'Out of scope' }]));
   const adapter = new MaintenanceAdapter(ws.root, host); t.after(() => adapter.dispose());
   await adapter.dispatch('session', 'turn');
   assert.equal(latest(ws.root).state, 'failed');
   const current = await queryCommands.map_browse_files({ root: ws.root, paths: ['quiet.ts'] });
-  assert.equal(current.items[0].semantics.purpose, file.semantics.purpose);
+  assert.equal(current.items[0].semantics.instructions, file.semantics.instructions);
   assert.equal(current.semantic_revision, 2);
 });

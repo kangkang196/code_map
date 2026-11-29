@@ -107,18 +107,18 @@ function editedWorkspace() {
 test('v2 partial operations advance only their object baseline and replay canonically', () => {
   const ws = editedWorkspace();
   const prepared = runCli(['annotate', '--root', ws.root, '--prepare']).json;
-  assert.equal(prepared.schema_version, 3);
+  assert.equal(prepared.schema_version, 4);
   assert.ok(prepared.reviews.length >= 2);
   const target = prepared.reviews.find((r) => r.kind === 'node');
-  const operations = [{ op: 'node', id: target.id, purpose: '更新后的节点职责' }];
+  const operations = [{ op: 'update', object: 'node', id: target.id, instructions: '更新后的节点职责' }];
   const result = apply(ws.root, prepared.base, operations);
   assert.equal(result.code, 0, result.stdout + result.stderr);
   assert.equal(result.json.semantic_revision, prepared.base_semantic_revision + 1);
   const next = runCli(['annotate', '--root', ws.root, '--prepare']).json;
   assert.ok(!next.reviews.some((r) => r.id === target.id));
   assert.ok(next.reviews.some((r) => r.kind === 'cluster'));
-  assert.equal(apply(ws.root, prepared.base, [{ purpose: operations[0].purpose, id: target.id, op: 'node' }]).json.already_applied, true);
-  assert.equal(apply(ws.root, prepared.base, [{ ...operations[0], purpose: 'different' }]).json.error.code, 'VERSION_CONFLICT');
+  assert.equal(apply(ws.root, prepared.base, [{ instructions: operations[0].instructions, id: target.id, op: 'update', object: 'node' }]).json.already_applied, true);
+  assert.equal(apply(ws.root, prepared.base, [{ ...operations[0], instructions: 'different' }]).json.error.code, 'VERSION_CONFLICT');
 });
 
 test('line movement and a reverted edit leave no semantic work, including deletion evidence', () => {
@@ -163,20 +163,20 @@ test('classification, importance and node selection are atomic and independently
   const file = runCli(['query', 'map_browse_files', '--root', ws.root, '--input', queryFile]).json.items[0];
   assert.equal(file.semantics.status, 'not_selected');
   const base = runCli(['annotate', '--root', ws.root, '--prepare']).json.base;
-  assert.equal(apply(ws.root, base, [{ op: 'file', id: file.file_id, important: true }]).json.error.code, 'MISSING_SEMANTICS');
-  const classified = apply(ws.root, base, [{ op: 'file', id: file.file_id, cluster: 'payments' }, { op: 'cluster', key: 'payments', purpose: '处理支付' }]);
+  assert.equal(apply(ws.root, base, [{ op: 'create', object: 'file', id: file.file_id }]).json.error.code, 'MISSING_SEMANTICS');
+  const classified = apply(ws.root, base, [{ op: 'update', object: 'file', id: file.file_id, cluster: 'payments' }, { op: 'create', object: 'cluster', key: 'payments', instructions: '处理支付' }]);
   assert.equal(classified.code, 0, classified.stdout);
   writeFileSync(queryFile, '{"query":"pay"}');
   const nodeQuery = runCli(['query', 'map_inspect_node', '--root', ws.root, '--input', queryFile]).json;
-  const selected = apply(ws.root, nodeQuery.base, [{ op: 'node', id: nodeQuery.focus.node_id, important: true, purpose: '申请支付' }]);
+  const selected = apply(ws.root, nodeQuery.base, [{ op: 'create', object: 'node', id: nodeQuery.focus.node_id, instructions: '申请支付' }]);
   assert.equal(selected.code, 0, selected.stdout);
   writeFileSync(queryFile, '{"paths":["payment.ts"]}');
   const detail = runCli(['query', 'map_browse_files', '--root', ws.root, '--input', queryFile]).json;
   assert.equal(detail.items[0].semantics.status, 'not_selected');
   assert.equal(detail.items[0].highlights[0].semantics.status, 'reviewed');
-  const duplicate = apply(ws.root, detail.base, [{ op: 'node', id: nodeQuery.focus.node_id, purpose: 'changed' }, { op: 'keep', kind: 'node', id: nodeQuery.focus.node_id }]);
+  const duplicate = apply(ws.root, detail.base, [{ op: 'update', object: 'node', id: nodeQuery.focus.node_id, instructions: 'changed' }, { op: 'keep', object: 'node', id: nodeQuery.focus.node_id }]);
   assert.equal(duplicate.json.error.code, 'DUPLICATE_TARGET');
-  const demoted = apply(ws.root, detail.base, [{ op: 'node', id: nodeQuery.focus.node_id, important: false }]);
+  const demoted = apply(ws.root, detail.base, [{ op: 'delete', object: 'node', id: nodeQuery.focus.node_id }]);
   assert.equal(demoted.code, 0, demoted.stdout);
 });
 
@@ -184,7 +184,7 @@ test('UTF-8 stdin and file operations produce the same result and empty input do
   const ws = buildPublishedWorkspace();
   cleanups.push(ws.cleanup);
   const prepared = runCli(['annotate', '--root', ws.root, '--prepare']).json;
-  const ops = [{ op: 'cluster', key: 'app', purpose: '保存中文用途' }];
+  const ops = [{ op: 'update', object: 'cluster', key: 'app', instructions: '保存中文用途' }];
   const file = join(ws.root, '.codemap', 'patch.json');
   const result = apply(ws.root, prepared.base, ops, file);
   assert.equal(result.code, 0, result.stdout);
@@ -196,5 +196,5 @@ test('UTF-8 stdin and file operations produce the same result and empty input do
   const foreign = JSON.parse(Buffer.from(next.base, 'base64url').toString());
   foreign.workspace_id = 'other-workspace';
   assert.equal(apply(ws.root, Buffer.from(JSON.stringify(foreign)).toString('base64url'), ops).json.error.code, 'WORKSPACE_MISMATCH');
-  assert.equal(apply(ws.root, next.base, [{ op: 'cluster', key: 'app', purpose: 'too long'.repeat(9000) }]).json.error.code, 'INVALID_INPUT');
+  assert.equal(apply(ws.root, next.base, [{ op: 'update', object: 'cluster', key: 'app', instructions: 'too long'.repeat(9000) }]).json.error.code, 'INVALID_INPUT');
 });

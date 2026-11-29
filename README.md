@@ -2,7 +2,7 @@
 
 面向 Coding Agent 的代码导航插件。按 Cluster、文件、重点节点逐级查看语义。已知路径或 ID 时直接定位，按需追踪静态路径。
 
-支持 TypeScript／JavaScript 与 Python，优先验收 Windows。v0.4 使用 v3 协议：默认查询自动刷新已启用索引；`PostToolUse` 提前同步已识别的源码写入；`Stop` 登记完整语义工作单。默认不阻塞主回合。后台隔离维护需要宿主接入适配器；当前真实桌面与 Agent 验收仍待完成，见 [维护验收记录](docs/index-maintenance-acceptance.md)。请审核并信任 Hook 定义。Hook 不可用时仍可手动维护。
+支持 TypeScript／JavaScript 与 Python，优先验收 Windows。v0.5 使用 v4 协议：三类语义统一为 `instructions`，操作与对象类型分离。默认查询自动刷新已启用索引；`PostToolUse` 提前同步已识别的源码写入；`Stop` 登记完整语义工作单。默认不阻塞主回合。后台隔离维护需要宿主接入适配器；当前真实桌面与 Agent 验收仍待完成，见 [维护验收记录](docs/index-maintenance-acceptance.md)。请审核并信任 Hook 定义。Hook 不可用时仍可手动维护。
 
 首次建图从桌面 `/` 菜单选择 `code-map-init`，或显式调用 `$code-map:code-map-init`。Agent 用宿主工具读取全部纳入源码，一次提交语义 JSON；无需二次确认。
 
@@ -11,7 +11,7 @@
 | 查询 | 粒度 |
 |---|---|
 | `map_overview` | Cluster 作用与成员文件，或按相对目录浏览文件结构 |
-| `map_browse_files` | 批量返回文件用途、内容和重点节点职责 |
+| `map_browse_files` | 批量返回文件及重点节点的 `instructions` |
 | `map_inspect_node` | 单项或批量返回节点定义和直接关系 |
 | `map_trace_node_paths` | 从节点出发的静态多跳路径与逐边证据 |
 
@@ -120,6 +120,6 @@ codex plugin add code-map@code-map-dev
 
 `init` 返回初建任务文件和原 `base`。Agent 只输出 Cluster、文件和重点节点的归属、重要性与说明，按 `clusters → files → highlights` 组织；普通文件只需 ID。一次通过 `annotate --apply` 提交，初建结果上限 16 MiB，成功后事实和语义一并发布。未提交到 Git 的源码修改同样参与索引同步。
 
-`annotate --prepare` 返回完整待办，可用 `--scope ID` 读取指定对象。`annotate --apply --base BASE --input -` 接收 UTF-8 操作数组；文件输入使用相同格式和 64 KiB 上限。操作为 `cluster`、`file`、`node`、`keep`。普通文件不要求用途；选中重要文件或节点时必须同时提供语义。详见 [v3 协议](skills/use-code-map/references/protocol.md)。
+`annotate --prepare` 返回完整待办，可用 `--scope ID` 读取指定对象。`annotate --apply --base BASE --input -` 接收 UTF-8 操作数组；文件输入使用相同格式和 64 KiB 上限。`op` 为 `create`、`update`、`delete`、`keep`，`object` 为 `cluster`、`file`、`node`。Cluster 用 `key` 定位，文件与节点用索引 ID。三类说明统一为 `instructions`，上限 240 字符。普通文件只归类时不要求说明；文件与节点的 `create`／`delete` 选择或取消重要性，保留代码事实。详见 [v4 协议](skills/use-code-map/references/protocol.md)。
 
-数据库 schema 1／2 在启用工作区首次写入或查询时升级到 schema 3，升级前保留 SQLite 备份；旧物理版本值保持不变，字段统一为 `physical_revision`。旧文件用途不自动成为重要性选择。默认后台入口不可用时保留待办。只有用户明确选择后，才在 `.codemap/state.json` 设置 `maintenance_mode: "main"` 使用一次主 Agent 续跑。
+数据库 schema 1／2／3 在启用工作区首次写入或查询时升级到 schema 4，升级前保留 SQLite 备份，无需重建。Cluster、Node 的旧 `purpose` 和 File 的旧 `content` 转入 `instructions`，后续只写新字段；文件没有旧内容时保留待补说明。对象 ID、归属、重要性、基线和两个版本值保留。旧协议任务失效；冲突结果不写入，下一次符合条件的 Stop 按最新事实重新生成待办。默认后台入口不可用时保留待办。只有用户明确选择后，才在 `.codemap/state.json` 设置 `maintenance_mode: "main"` 使用一次主 Agent 续跑。

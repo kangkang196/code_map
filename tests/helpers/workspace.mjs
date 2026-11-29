@@ -25,10 +25,10 @@ export function runCli(args, opts = {}) {
 
 /** Synthetic semantics test the ingestion contract; they do not represent real Agent acceptance. */
 export function initialResult(task, { fileSemantics = true } = {}) {
-  return { clusters: [{ key: 'app', name: '应用', purpose: '订单与工具代码', files: task.files.map((file) => ({
+  return { clusters: [{ key: 'app', name: '应用', instructions: '订单与工具代码', files: task.files.map((file) => ({
     id: file.id,
-    ...(fileSemantics ? { important: true, purpose: `文件用途：${file.path}`, content: `文件内容：${file.path}` } : {}),
-    highlights: file.nodes.slice(0, 8).map((node) => ({ id: node.id, purpose: `职责：${node.qualified_name.split('.').pop()}` })),
+    ...(fileSemantics ? { important: true, instructions: `文件内容：${file.path}` } : {}),
+    highlights: file.nodes.slice(0, 8).map((node) => ({ id: node.id, instructions: `职责：${node.qualified_name.split('.').pop()}` })),
   })) }] };
 }
 

@@ -58,8 +58,8 @@ export function mapOverview(input: OverviewInput, prepared?: import('./protocol.
       const offset = resolveCursorOffset(input.cursor, cursorCtx);
 
       if (input.cluster_id) {
-        const cluster = ctx.db.get<{ cluster_id: string; name: string; purpose: string | null; review_status: string }>(
-          'SELECT cluster_id, name, purpose, review_status FROM clusters WHERE cluster_id = ?',
+        const cluster = ctx.db.get<{ cluster_id: string; name: string; instructions: string | null; review_status: string }>(
+          'SELECT cluster_id, name, instructions, review_status FROM clusters WHERE cluster_id = ?',
           input.cluster_id,
         );
         if (!cluster) throw new QueryError('NOT_FOUND', `unknown cluster_id: ${input.cluster_id}`, 2, 'call map_overview with only root to list clusters');
@@ -87,7 +87,7 @@ export function mapOverview(input: OverviewInput, prepared?: import('./protocol.
       }
 
       const clusters = ctx.db.all<{ cluster_id: string; name: string; member_count: number }>(
-        `SELECT c.cluster_id, c.name, c.purpose, c.review_status,
+        `SELECT c.cluster_id, c.name, c.instructions, c.review_status,
                 (SELECT COUNT(*) FROM files f WHERE f.cluster_id = c.cluster_id) AS member_count
            FROM clusters c ORDER BY c.name, c.cluster_id`,
       ).map((r) => ({ cluster_id: r.cluster_id, name: r.name, member_count: Number(r.member_count), semantics: ctx.semantics('cluster', r.cluster_id) }));

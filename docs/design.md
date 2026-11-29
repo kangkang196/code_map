@@ -1,6 +1,6 @@
 # Code Map 设计方案
 
-修订于 2026-11-22。当前协议为 v3；实施状态见 [初建验收记录](initial-build-acceptance.md) 和 [维护验收记录](index-maintenance-acceptance.md)。
+修订于 2026-11-29。当前协议为 v4；三类说明统一为 `instructions`，操作与对象类型分离。实施状态见 [初建验收记录](initial-build-acceptance.md) 和 [维护验收记录](index-maintenance-acceptance.md)。
 
 ## 1. 目标与边界
 
@@ -117,7 +117,7 @@ code-map-init → init → 物理事实 + 初建任务文件
 
 初建树形结果和增量操作数组共享 `annotate --apply --base BASE --input FILE|-`。初建树先归一化为现有操作模型；共用对象、范围、指纹、版本、幂等、语义基线和租约事务校验。初建要求全文件覆盖并一次发布；增量只推进本次语义提交所处理对象的基线，省略项继续保留待办。这里的提交与 Git commit 无关。
 
-单份初建结果上限 16 MiB，增量操作数组仍为 64 KiB。重要文件与节点遗漏说明时，可从当前注释补缺并保留 `doc_comment` 来源。校验失败整份回滚。成功时在同一事务发布 `physical_revision=1`、`semantic_revision=1`、语义基线与 ready 状态。完整字段及示例见 [v3 协议](../skills/use-code-map/references/protocol.md)。
+单份初建结果上限 16 MiB，增量操作数组仍为 64 KiB。重要文件与节点遗漏说明时，可从当前注释补缺并保留 `doc_comment` 来源。校验失败整份回滚。成功时在同一事务发布 `physical_revision=1`、`semantic_revision=1`、语义基线与 ready 状态。完整字段及示例见 [v4 协议](../skills/use-code-map/references/protocol.md)。
 
 `base` 绑定初建任务标识，避免暂存物理版本始终为零时接受旧结果。写入前后复核源码清单、配置和适配器。文件归属覆盖校验不等于证明 Agent 已阅读或理解源码；完整阅读通过任务要求与真实执行记录验收。
 
@@ -126,7 +126,7 @@ code-map-init → init → 物理事实 + 初建任务文件
 | 粒度 | 回答 | 数据基础 | 导航键 |
 |---|---|---|---|
 | Cluster | 哪组代码承担该职责 | Cluster 目的和成员文件的路径与语义 | `cluster_id`、`file_id` |
-| 文件 | 文件在哪里、负责什么 | 文件 `purpose`、`content` 和重点节点语义 | `file_id`、`node_id` |
+| 文件 | 文件在哪里、负责什么 | 文件 `instructions` 和重点节点语义 | `file_id`、`node_id` |
 | 节点 | 单个定义和它的直接关系是什么 | 节点职责、定义位置、入边与出边 | 两端 `node_id`、`edge_id` |
 | 路径 | 从目标节点出发可追踪哪些多跳路径 | 当前版本的节点、边与分支证据 | 每一跳的 `node_id`、`edge_id` |
 
@@ -212,21 +212,21 @@ TS 重载和合法声明合并使用一个逻辑符号，保留多条 declaratio
 | 表 | 关键内容 | 约束 |
 |---|---|---|
 | `workspace_state` | 工作区 ID、根路径、数据库版本、`physical_revision`、`semantic_revision`、构建状态、清单与配置指纹 | 一个索引只属于一个规范根路径 |
-| `clusters` | `cluster_id`、名称、`purpose`、类型、语义状态、成员依赖指纹 | Agent 定义正常 Cluster，索引器维护保留的 `pending` Cluster |
+| `clusters` | `cluster_id`、名称、`instructions`、类型、语义状态、成员依赖指纹 | Agent 定义正常 Cluster，索引器维护保留的 `pending` Cluster |
 | `files` | `file_id`、相对路径、内容哈希、语言、解析状态、`cluster_id` | `file_id` 也是文件节点 ID。`cluster_id` 为非空外键，成员通过该列反查 |
 | `nodes` | `node_id`、种类、名称、限定名、`parent_id`、声明签名、`symbol_key`、`meaning_hash` | 节点 ID 在工作区内唯一，父子关系无环 |
 | `locations` | 位置 ID、文件 ID、文件哈希、起止行和字节范围、位置类型 | 定义和实现位置关联节点，允许一个节点有多处声明 |
 | `regions` | Region ID、所属节点 ID、位置 ID、AST 路径、语法类型 | 范围位于所属声明内部 |
 | `edges` | 边 ID、起点和终点节点 ID、关系类型、证据位置 ID、绑定方式、分支与执行上下文 | 同一对节点的不同调用点各有证据 |
 | `diagnostics` | 所属节点 ID、诊断码和可用的证据位置 ID | 可定位解析失败或未解析调用 |
-| `semantics` | `node_id`、`purpose`、文件 `content`、可选 `tags`、字段来源、依赖指纹、复核状态 | 文件和重点声明各有一条当前记录，声明节点语义可缺省 |
+| `semantics` | `node_id`、`instructions`、`instructions_source`、可选 `tags`、依赖指纹、复核状态 | 文件和重点声明各有一条当前记录，声明节点语义可缺省 |
 | `file_highlights` | `file_id`、`node_id`、展示顺序、选择时的依赖指纹 | 每文件最多 8 个唯一节点，定义须位于该文件 |
 | `semantic_baselines` | 对象已接受的指纹和结构清单 | 不随每次 sync 覆盖 |
 | `semantic_tasks` | 工作单、会话、回合、版本对、范围与任务状态 | 同工作区最多一个执行任务 |
 | `maintenance` | 已接受请求的规范化哈希与原 base | 幂等重放 |
 | 初建任务 | 暂存事实、任务标识、文件与节点引用、原 base 和输出 schema | 一次语义提交；恢复时更换任务，拒绝旧结果 |
 
-当前数据库 schema 3 保留文件重要性、`semantic_baselines` 和 `semantic_tasks`，将物理修订字段统一为 `physical_revision` 并删除旧初建批次表。升级前备份原索引；旧文件用途不自动成为重要性选择。后续迁移保留工作区、Cluster 和节点 ID。多跳路径按请求生成。
+当前数据库 schema 4 将 Cluster／Node 的旧 `purpose`、File 的旧 `content` 迁入 `instructions`，来源随对应字段迁移，删除当前库旧语义列。无旧文件内容时保留 missing，不回退到旧文件用途。升级前以 SQLite 备份原索引，再在租约和事务内迁移；失败整批回滚。保留事实、对象 ID、归属、重要性、已接受基线和两个版本，无需重建。旧协议任务全部失效，下一次符合条件的 Stop 重新生成工作单。多跳路径按请求生成。
 
 查询索引覆盖规范路径、`(cluster_id, path)`、限定名、边的两个端点、诊断所属节点和重点节点的反向导航。入边与出边查询共享 `edges` 表。
 
@@ -262,15 +262,14 @@ Agent 维护 Cluster、文件和重点声明三层语义。目录仍以路径呈
 
 | 字段 | 限制 |
 |---|---|
-| Cluster `purpose` | 描述这组文件负责的能力，最多 160 个 Unicode 字符 |
-| 文件 `purpose` | 文件的用途，最多 96 个 Unicode 字符 |
-| 文件 `content` | 文件包含的主要功能或处理逻辑，最多 240 个 Unicode 字符 |
-| 重点节点 `purpose` | 声明承担的职责，最多 96 个 Unicode 字符 |
+| Cluster `instructions` | 描述这组文件负责的能力，去除首尾空白后非空，最多 240 字符 |
+| 文件 `instructions` | 描述文件主要功能和处理逻辑，同样上限 240 字符 |
+| 重点节点 `instructions` | 描述声明承担的职责，同样上限 240 字符 |
 | `tags` | 最多 4 个；每个最多 24 个 Unicode 字符；去重、排序 |
 | 文件重要节点 | 通过独立 Node 操作维护，最多 8 个，降级删除该节点记录 |
-| 来源 | `agent` 或 `doc_comment`，文件的 `purpose` 和 `content` 分别记录来源 |
+| 来源 | `instructions_source` 为 `agent` 或 `doc_comment`；Cluster 来源为 Agent |
 
-首次建图由 Agent 明确选择重要文件和节点，并编写对应语义。普通文件没有语义也能发布，且可以包含重要节点。补缺使用当前模块文档、文件注释或声明注释。普通节点允许 `purpose=null`。当前高亮项必须附有效职责说明。增量后，已失效且无当前注释的高亮项保留待复核记录，查询返回 `pending_highlight_count` 和其余有效导航。
+首次建图由 Agent 明确选择重要文件和节点，并编写对应语义。普通文件没有语义也能发布，且可以包含重要节点。补缺使用当前模块文档、文件注释或声明注释。普通节点允许 `instructions=null`。当前高亮项必须附有效职责说明。增量后，已失效且无当前注释的高亮项保留待复核记录，查询返回 `pending_highlight_count` 和其余有效导航。
 
 Agent 按工作单维护新增、变更或待归类的文件、受影响的 Cluster 和失效的重点节点。Agent 根据文件职责、公开入口和模块边界选择高亮，可同时为新选中的节点写入语义。名称和种类从节点表读取。常规节点语义维护仅覆盖 `file_highlights` 引用的节点。
 
@@ -365,7 +364,7 @@ CLI 和独立 MCP 接口共用严格输入校验和查询协议。查询按响�
 
 `target_id`、`target_ids`、`query` 三选一。`target_ids` 每批 1–32 项。`query` 按限定名或短名称定位单节点，选填 `file_id` 限定定义所在文件。多个同名节点返回候选 ID 和定义位置。
 
-每个结果包含目标 `purpose`、签名、定义位置、直接入边和出边。普通节点的 `purpose` 可以为空。边保留类型、两端节点 ID 和调用点或引用证据。`include_regions` 默认为 false，可附目标自身的 Region 事实。
+每个结果包含目标 `instructions`、签名、定义位置、直接入边和出边。普通节点的 `instructions` 可以为空。边保留类型、两端节点 ID 和调用点或引用证据。`include_regions` 默认为 false，可附目标自身的 Region 事实。
 
 单项始终查一跳，批量按输入顺序返回多项。继续分析邻居时，使用其 ID 发起检查或追踪。
 
@@ -398,7 +397,7 @@ CLI 与 stdio MCP 通过同一入口校验整个纳入源码集合，包括新�
 
 `physical_index.status: "valid"` 只说明物理索引已校验；对象的 `semantics.status` 独立报告语义复核状态，解析覆盖率另行报告。锁忙返回 `INDEX_REFRESHING`，无法证明当前结果有效返回 `INDEX_STALE`，版本变化使游标失效。
 
-MCP 每进程最多 4 个读取任务，队列上限 16，校验等待上限 8 秒。全量校验、同步和批量查询分别测量；现有性能门槛继续保留，v3 需要重新实测。
+MCP 每进程最多 4 个读取任务，队列上限 16，校验等待上限 8 秒。全量校验、同步和批量查询分别测量；现有性能门槛继续保留，v4 需要重新实测。
 
 ## 10. 可扩展语言适配器
 
@@ -448,7 +447,9 @@ Stop → 有时限的本地 sync → 完整工作单登记 → 主回合结束
 
 只有显式设置 maintenance_mode=main 才允许一次 Stop block。维护 Agent 不编辑源码、不直接写索引、不派发任务，只返回 JSON。Stop 仅接收已登记、同会话及同回合的续跑结果；普通聊天 JSON 不进入写入器。无效、缺失、超限和冲突结果保留待办；实际失败的相同版本任务不自动重跑。
 
-补丁协议为 cluster、file、node、keep 操作数组。文件与标准输入共享 UTF-8 格式和 64 KiB 上限。base 绑定工作区、协议和两个版本，自动任务还绑定工作单范围。先校验最终结构，整份事务提交；已复核对象绑定最终指纹，省略项保持原基线。相同规范数组和原 base 可幂等重放；其余旧版本请求返回 VERSION_CONFLICT。完整字段见 [v3 协议](../skills/use-code-map/references/protocol.md)。
+补丁使用 `op: create|update|delete|keep` 和 `object: cluster|file|node`。Cluster 用唯一 key，文件和节点用索引 UUID。三类说明统一为 instructions。Cluster create 要求说明和最终成员，delete 要求最终无成员。文件／节点 create 选择重要对象并提交说明，delete 取消选择和说明，保留事实及文件归属；文件降级不自动取消其重点节点。update 修改指定字段；普通文件可以只改归属。keep 不带变更字段，只确认已有说明。每对象最多一条操作。
+
+文件与标准输入共享 UTF-8 格式和 64 KiB 上限。base 绑定工作区、协议和两个版本，自动任务还绑定工作单范围。先校验最终结构，整份事务提交；已复核对象绑定最终指纹，省略项保持原基线。相同规范数组和原 base 可幂等重放；其余旧版本请求返回 VERSION_CONFLICT，结果不写入、基线不推进。下一次符合条件的正常 Stop 从基线与最新事实重新生成待办，不累计会话增量。完整字段见 [v4 协议](../skills/use-code-map/references/protocol.md)。
 
 ## 13. 存储、配置与安全边界
 
@@ -480,7 +481,7 @@ Hook 使用 `./hooks/hooks.json`。Windows 在 Node 中读取 `PLUGIN_ROOT` 并�
 
 ## 15. 最脆弱前提与降级
 
-首次全量语义构建的主要成本是 Agent 阅读。Agent 自行安排工具读取，最后交付一份语义结果。结果超限时明确失败并保留暂存事实，不静默截断。发布门槛要求覆盖全部纳入文件。自动维护依赖受信任的 Hook 与拥有源 thread 的宿主连接；缺少隔离能力时保留待办，手动维护使用当前 v3 接口。
+首次全量语义构建的主要成本是 Agent 阅读。Agent 自行安排工具读取，最后交付一份语义结果。结果超限时明确失败并保留暂存事实，不静默截断。发布门槛要求覆盖全部纳入文件。自动维护依赖受信任的 Hook 与拥有源 thread 的宿主连接；缺少隔离能力时保留待办，手动维护使用当前 v4 接口。
 
 大仓库分别测量文件哈希、TS 项目重分析和高扇出追踪成本。文件浏览保持清单完整，节点导航和路径输出分别遵循各自的预算。
 
@@ -499,7 +500,7 @@ Hook 使用 `./hooks/hooks.json`。Windows 在 Node 中读取 `PLUGIN_ROOT` 并�
 | `regions` | `R1` 属于 `N1`，记录 `if persist_enabled` 的 AST 锚点和 58–72 行范围 |
 | `edges` | `E1` 从 `N1` 指向 `N2`，类型为 `CALLS`，证据引用 `L2`，目标是已解析的实现 |
 | `diagnostics` | `N1` 中另一个动态调用保留 `UNRESOLVED_CALLEE` 与该调用点位置 |
-| `semantics` | `F1` 的 `purpose` 为「提供订单创建入口」，`content` 为「校验请求并按配置保存订单」。`N1` 有职责，普通节点 `N2` 可留空 |
+| `semantics` | `F1` 的 `instructions` 为「校验请求并按配置保存订单」。`N1` 有职责，普通节点 `N2` 可留空 |
 | `file_highlights` | `F1` 的第一项是 `N1`，查询从节点表取得名称 `create_order` |
 | `workspace_state`、`maintenance` | 前者记录已发布事实版本与语义版本。后者记录维护批次状态和已提交的补丁摘要 |
 

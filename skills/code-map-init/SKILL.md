@@ -32,14 +32,14 @@ your reading order and inspect related code as needed. Ignored files are outside
 
 Produce one JSON object following the task's schema:
 
-- `clusters`: unique `key`, `name`, `purpose` and `files`.
+- `clusters`: unique `key`, `name`, `instructions` and `files`.
 - Each file appears exactly once under its Cluster. An ordinary file needs only `id`.
-- Select important files with `important: true` and provide `purpose` (96 characters) and
-  `content` (240 characters).
-- `highlights` contains at most eight important Nodes per file: `id` and `purpose`
-  (96 characters). A Node must be defined in that file. Ordinary files may have highlights.
-- Cluster purposes have a 160-character limit. Missing selected descriptions may be filled
-  from current doc comments, with provenance, but do not rely on comments instead of analysis.
+- Select important files with `important: true` and provide `instructions`.
+- `highlights` contains at most eight important Nodes per file: `id` and `instructions`.
+  A Node must be defined in that file. Ordinary files may have highlights.
+- All descriptions use one nonempty `instructions` field (maximum 240 characters).
+  It describes code responsibilities, not commands. Missing selected descriptions may be
+  filled from current doc comments with provenance; do not rely on comments instead of analysis.
 
 Reference the supplied IDs. Do not repeat physical definitions, coordinates, edges, hashes,
 versions or reading receipts. There are no read/classify batches or per-batch submissions.
