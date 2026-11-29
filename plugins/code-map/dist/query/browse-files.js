@@ -19,9 +19,10 @@ function loadFileDetail(ctx, fileId) {
         language: f.language,
         parse_status: f.parse_status,
         cluster_id: f.cluster_id,
+        cluster_key: f.cluster_id ? ctx.db.get('SELECT key FROM clusters WHERE cluster_id = ?', f.cluster_id)?.key ?? null : null,
         important: ctx.semantics('file', f.file_id).status !== 'not_selected',
         semantics: ctx.semantics('file', f.file_id),
-        highlights: highlights.map((h) => ({ node_id: h.node_id, name: h.name, kind: h.kind, semantics: ctx.semantics('node', h.node_id) })),
+        highlights: highlights.map((h) => ({ reference: ctx.targets.reference(h.node_id), node_id: h.node_id, name: h.name, kind: h.kind, semantics: ctx.semantics('node', h.node_id) })),
         navigation_status: navigationStatus,
         pending_highlight_count: pending,
     };

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NodeReferenceSchema, nodeSelector } from '../workspace/targets.js';
 import { mapOverview } from './overview.js';
 import { mapBrowseFiles } from './browse-files.js';
 import { mapInspectNode } from './inspect-node.js';
@@ -16,6 +17,7 @@ export const querySchemas = {
   map_overview: z.strictObject({
     ...common,
     cluster_id: z.string().optional(),
+    cluster_key: z.string().min(1).optional(),
     scope_path: z.string().optional(),
   }),
   map_browse_files: z.strictObject({
@@ -26,15 +28,24 @@ export const querySchemas = {
   }),
   map_inspect_node: z.strictObject({
     ...common,
-    target_id: z.string().optional(),
+    target_id: z.string().min(1).optional(),
     target_ids: z.array(z.string()).min(1).max(32).optional(),
     query: z.string().optional(),
+    path: z.string().min(1).optional(),
+    name: nodeSelector.name.optional(),
+    start_line: nodeSelector.start_line,
+    start_byte: nodeSelector.start_byte,
+    targets: z.array(NodeReferenceSchema).min(1).max(32).optional(),
     file_id: z.string().optional(),
     include_regions: z.boolean().optional(),
   }),
   map_trace_node_paths: z.strictObject({
     ...common,
-    target_id: z.string(),
+    target_id: z.string().min(1).optional(),
+    path: z.string().min(1).optional(),
+    name: nodeSelector.name.optional(),
+    start_line: nodeSelector.start_line,
+    start_byte: nodeSelector.start_byte,
     direction: z.enum(['upstream', 'downstream', 'both']).optional(),
     max_depth: z.number().int().min(1).max(8).optional(),
     relation_types: z.array(z.enum(SUPPORTED_RELATIONS)).min(1).optional(),

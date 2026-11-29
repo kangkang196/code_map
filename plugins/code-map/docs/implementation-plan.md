@@ -1,6 +1,6 @@
 # Code Map 实施方案
 
-修订于 2026-11-29。初建单任务与统一写入按设计方案和 v4 协议执行。M1／M2 工作包保留历史背景；当前维护实现与验收按 [维护方案](index-maintenance-plan.md) 和 [验收记录](index-maintenance-acceptance.md)。[设计方案](design.md) · [原始反馈](../feedback.md) · [核实记录](evidence.md)
+修订于 2026-11-29。初建单任务与统一写入按设计方案和 v5 协议执行；语义目标使用 key、路径和节点名称，旧索引无需重建。M1／M2 工作包保留历史背景；当前维护实现与验收按 [维护方案](index-maintenance-plan.md) 和 [验收记录](index-maintenance-acceptance.md)。[设计方案](design.md) · [原始反馈](../feedback.md) · [核实记录](evidence.md)
 
 ## 1. 交付目标与实施顺序
 

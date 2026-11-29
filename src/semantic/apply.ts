@@ -7,6 +7,7 @@ import { loadConfig } from '../workspace/context.js';
 import { configFingerprint, discover } from '../workspace/discovery.js';
 import { hashFile } from '../workspace/discovery.js';
 import { managedPath } from '../workspace/paths.js';
+import { TargetError, TargetResolver } from '../workspace/targets.js';
 import { parseBase } from './base.js';
 import { acceptBaseline, fingerprint, reconcileSemanticStatus, semanticSnapshot, type TargetKind } from './baseline.js';
 import { objectLocations } from './worklist.js';
@@ -103,9 +104,10 @@ export function applyPatch(db: Database, rawJson: string, originalBase: string):
         }
         targets.set(op, { kind: 'cluster', id });
       }
+      const resolver = new TargetResolver(db);
       for (const op of operations) {
         const kind = op.object;
-        const id = op.object === 'cluster' ? targets.get(op)!.id : op.id;
+        const id = op.object === 'cluster' ? targets.get(op)!.id : op.object === 'file' ? resolver.file(op.path).file_id : resolver.node(op).node_id;
         if (op.object !== 'cluster') checkTarget(kind, id);
         targets.set(op, { kind, id });
         const key = `${kind}:${id}`;
@@ -203,5 +205,8 @@ export function applyPatch(db: Database, rawJson: string, originalBase: string):
         VALUES (?, '__patch__', ?, 'operations', 'applied', ?, ?, ?, ?)`, requestHash, requestHash, requestHash, originalBase, Date.now(), Date.now());
       return response(true);
     });
+  } catch (err) {
+    if (err instanceof TargetError) throw new ApplyError(err.code, err.message, err.candidates.map((c) => JSON.stringify(c)));
+    throw err;
   } finally { releaseLease(db, lease); }
 }

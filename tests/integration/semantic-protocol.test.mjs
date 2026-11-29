@@ -43,7 +43,7 @@ test('v3 upgrade maps file content and node/Cluster purpose without rebuilding o
       VALUES ('legacy', 'session', 'turn', 1, 1, 'failed', 'background', '{}', '[]', 0)`).run();
   });
   const current = await queryCommands.map_browse_files({ root: ws.root, freshness_mode: 'verify' });
-  assert.equal(current.schema_version, 4);
+  assert.equal(current.schema_version, 5);
   assert.equal(current.physical_index.physical_revision, 1);
   assert.equal(current.semantic_revision, 1);
   assert.deepEqual(current.items.map((f) => f.file_id), before.items.map((f) => f.file_id));
@@ -72,7 +72,7 @@ test('v3 upgrade maps file content and node/Cluster purpose without rebuilding o
   try {
     assert.equal(backup.prepare('SELECT purpose FROM semantics WHERE node_id = ?').get(current.items[0].file_id).purpose, 'Legacy file purpose');
   } finally { backup.close(); }
-  const update = apply(ws.root, current.base, [{ op: 'update', object: 'file', id: current.items[0].file_id, instructions: 'Updated instructions' }]);
+  const update = apply(ws.root, current.base, [{ op: 'update', object: 'file', path: current.items[0].path, instructions: 'Updated instructions' }]);
   assert.equal(update.code, 0, update.stdout);
   // Both incremental sync and a full fact rebuild must preserve the new semantic columns.
   const path = join(ws.root, current.items[0].path);
@@ -139,30 +139,30 @@ test('four semantic operations enforce selection, final Cluster membership, owne
   const pay = await queryCommands.map_inspect_node({ root: ws.root, query: 'pay' });
   const base = pay.base;
   for (const invalid of [
-    { op: 'node', id: pay.focus.node_id, purpose: 'Old protocol' },
-    { op: 'update', object: 'node', id: pay.focus.node_id, purpose: 'Old field' },
-    { op: 'update', object: 'node', id: pay.focus.node_id },
+    { op: 'node', ...pay.focus.reference, purpose: 'Old protocol' },
+    { op: 'update', object: 'node', ...pay.focus.reference, purpose: 'Old field' },
+    { op: 'update', object: 'node', ...pay.focus.reference },
     { op: 'keep', object: 'cluster', key: 'app', instructions: 'Cannot write' },
-    { op: 'delete', object: 'file', id: oldFile.file_id, cluster: 'app' },
+    { op: 'delete', object: 'file', path: oldFile.path, cluster: 'app' },
   ]) {
     assert.equal(apply(ws.root, base, [invalid]).json.error.code, 'SCHEMA_INVALID');
   }
-  assert.equal(apply(ws.root, base, [{ op: 'update', object: 'node', id: pay.focus.node_id, instructions: 'Not selected' }]).json.error.code, 'NOT_SELECTED');
-  assert.equal(apply(ws.root, base, [{ op: 'create', object: 'node', id: oldNode.node_id, instructions: 'Already selected' }]).json.error.code, 'ALREADY_EXISTS');
+  assert.equal(apply(ws.root, base, [{ op: 'update', object: 'node', ...pay.focus.reference, instructions: 'Not selected' }]).json.error.code, 'NOT_SELECTED');
+  assert.equal(apply(ws.root, base, [{ op: 'create', object: 'node', ...oldNode.reference, instructions: 'Already selected' }]).json.error.code, 'ALREADY_EXISTS');
   assert.equal(apply(ws.root, base, [{ op: 'delete', object: 'cluster', key: 'app' }]).json.error.code, 'CLUSTER_NOT_EMPTY');
   const rollback = apply(ws.root, base, [
-    { op: 'update', object: 'file', id: oldFile.file_id, instructions: 'Must roll back' },
+    { op: 'update', object: 'file', path: oldFile.path, instructions: 'Must roll back' },
     { op: 'create', object: 'cluster', key: 'empty', instructions: 'Has no member' },
   ]);
   assert.equal(rollback.json.error.code, 'EMPTY_CLUSTER');
   const unchanged = await queryCommands.map_browse_files({ root: ws.root, file_ids: [oldFile.file_id] });
   assert.deepEqual(unchanged.items[0].semantics, oldFile.semantics);
   const operations = [
-    { op: 'create', object: 'node', id: pay.focus.node_id, instructions: 'Authorize payment' },
-    { op: 'create', object: 'file', id: payment.file_id, cluster: 'payments', instructions: 'Provide payment authorization' },
+    { op: 'create', object: 'node', ...pay.focus.reference, instructions: 'Authorize payment' },
+    { op: 'create', object: 'file', path: payment.path, cluster: 'payments', instructions: 'Provide payment authorization' },
     { op: 'create', object: 'cluster', key: 'payments', instructions: 'Handle payment authorization' },
-    { op: 'delete', object: 'node', id: oldNode.node_id },
-    { op: 'delete', object: 'file', id: oldFile.file_id },
+    { op: 'delete', object: 'node', ...oldNode.reference },
+    { op: 'delete', object: 'file', path: oldFile.path },
     { op: 'keep', object: 'cluster', key: 'app' },
   ];
   const accepted = apply(ws.root, base, operations);
@@ -178,7 +178,7 @@ test('four semantic operations enforce selection, final Cluster membership, owne
   assert.equal((await queryCommands.map_inspect_node({ root: ws.root, target_id: oldNode.node_id })).focus.semantics.status, 'not_selected');
   assert.equal((await queryCommands.map_overview({ root: ws.root, cluster_id: oldFile.cluster_id })).focus.semantics.status, 'reviewed');
   const remove = apply(ws.root, detail.base, [
-    { op: 'update', object: 'file', id: payment.file_id, cluster: 'app', instructions: 'Provide payment authorization' },
+    { op: 'update', object: 'file', path: payment.path, cluster: 'app', instructions: 'Provide payment authorization' },
     { op: 'delete', object: 'cluster', key: 'payments' },
     { op: 'keep', object: 'cluster', key: 'app' },
   ]);

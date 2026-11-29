@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig, configPath, openWorkspace, closeWorkspace, ConfigError, type WorkspaceContext } from './workspace/context.js';
 import { configFingerprint, discover, type DiscoveryConfig, type Manifest } from './workspace/discovery.js';
 import { canonicalRoot, dirName, PathError } from './workspace/paths.js';
+import { TargetError } from './workspace/targets.js';
 import { readState, writeState } from './workspace/lifecycle.js';
 import { SCHEMA_VERSION, type Database } from './storage/database.js';
 import { parseBase } from './semantic/base.js';
@@ -371,6 +372,7 @@ async function describeError(err: unknown, command: string | undefined): Promise
   if (err instanceof CliError || err instanceof QueryError) {
     return { code: err.code, exitCode: err.exitCode, recovery: err.recovery };
   }
+  if (err instanceof TargetError) return { code: err.code, exitCode: 2, fields: err.candidates.map((c) => JSON.stringify(c)) };
   if (err instanceof PathError) return { code: err.code, exitCode: 2 };
   if (err instanceof ConfigError) return { code: 'CONFIG_INVALID', exitCode: 2 };
   if (err instanceof LeaseConflict) return { code: 'WORKTREE_BUSY', exitCode: 5 };
@@ -382,7 +384,7 @@ async function describeError(err: unknown, command: string | undefined): Promise
     if (err instanceof BuildError) return { code: err.code, exitCode: err.exitCode };
     const { ApplyError } = await import('./semantic/apply.js');
     if (err instanceof ApplyError) {
-      const invalid = ['SCHEMA_INVALID', 'INVALID_JSON', 'INVALID_INPUT', 'INVALID_BASE', 'NOT_FOUND', 'WORKSPACE_MISMATCH', 'UNKNOWN_WORKLIST', 'INVALID_LOCATION', 'TARGET_OUT_OF_SCOPE', 'DUPLICATE_TARGET', 'UNKNOWN_CLUSTER', 'INVALID_HIGHLIGHT'];
+      const invalid = ['SCHEMA_INVALID', 'INVALID_JSON', 'INVALID_INPUT', 'INVALID_BASE', 'NOT_FOUND', 'WORKSPACE_MISMATCH', 'UNKNOWN_WORKLIST', 'INVALID_LOCATION', 'TARGET_OUT_OF_SCOPE', 'DUPLICATE_TARGET', 'UNKNOWN_CLUSTER', 'INVALID_HIGHLIGHT', 'AMBIGUOUS_TARGET', 'PATH_OUTSIDE_ROOT', 'INVALID_ARGUMENT'];
       const exitCode = ['VERSION_CONFLICT', 'BATCH_CONFLICT'].includes(err.code) ? 5 : invalid.includes(err.code) ? 2 : 3;
       return { code: err.code, exitCode, fields: err.fields };
     }

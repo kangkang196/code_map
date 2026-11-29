@@ -1,6 +1,6 @@
 # Code Map 设计方案
 
-修订于 2026-11-29。当前协议为 v4；三类说明统一为 `instructions`，操作与对象类型分离。实施状态见 [初建验收记录](initial-build-acceptance.md) 和 [维护验收记录](index-maintenance-acceptance.md)。
+修订于 2026-11-29。当前协议为 v5；三类说明统一为 `instructions`，操作与对象类型分离。实施状态见 [初建验收记录](initial-build-acceptance.md) 和 [维护验收记录](index-maintenance-acceptance.md)。
 
 ## 1. 目标与边界
 
@@ -105,7 +105,7 @@ code-map-init → init → 物理事实 + 初建任务文件
 手动补丁 / Stop 结果 ──→ annotate --apply → 共用校验与事务 → SQLite
 ```
 
-`init` 返回任务文件路径和原 `base`。任务包含完整文件范围、索引器分配的文件与节点 ID、声明位置、任务指令和自动生成的输出 schema。初建完成前，常规地图查询仍被状态门禁拒绝；Agent 使用宿主普通工具读取源码。
+`init` 返回任务文件路径和原 `base`。任务包含完整文件路径、节点名称、消歧所需声明位置、任务指令和自动生成的输出 schema。初建完成前，常规地图查询仍被状态门禁拒绝；Agent 使用宿主普通工具读取源码。
 
 索引器维护文件、节点、位置、物理包含关系、可解析的静态关系、诊断、指纹与版本。Agent 定义 Cluster 归属、重要性及用途职责。Agent 可多次调用阅读工具，最终只提交一份 JSON，不输出物理事实副本。
 
@@ -113,11 +113,11 @@ code-map-init → init → 物理事实 + 初建任务文件
 
 ### 3.3 首次语义 JSON 契约
 
-初建结果按 `clusters → files → highlights` 表达语义层级。每个 Cluster 有唯一 `key`、名称和用途；每个纳入文件恰好出现一次。普通文件只需文件 ID；重要文件提供 `important: true`、用途和内容；重点节点只需节点 ID 和职责。节点的物理归属与更细的类、方法包含关系由索引器验证和维护。
+初建结果按 `clusters → files → highlights` 表达语义层级。每个 Cluster 有唯一 `key`、名称和 `instructions`；每个纳入文件恰好出现一次。普通文件只需 `path`；重要文件提供 `important: true` 和 `instructions`；重点节点用 `name`、必要的声明位置和 `instructions`。节点的文件归属与类、方法包含关系由索引器验证和维护。
 
 初建树形结果和增量操作数组共享 `annotate --apply --base BASE --input FILE|-`。初建树先归一化为现有操作模型；共用对象、范围、指纹、版本、幂等、语义基线和租约事务校验。初建要求全文件覆盖并一次发布；增量只推进本次语义提交所处理对象的基线，省略项继续保留待办。这里的提交与 Git commit 无关。
 
-单份初建结果上限 16 MiB，增量操作数组仍为 64 KiB。重要文件与节点遗漏说明时，可从当前注释补缺并保留 `doc_comment` 来源。校验失败整份回滚。成功时在同一事务发布 `physical_revision=1`、`semantic_revision=1`、语义基线与 ready 状态。完整字段及示例见 [v4 协议](../skills/use-code-map/references/protocol.md)。
+单份初建结果上限 16 MiB，增量操作数组仍为 64 KiB。重要文件与节点遗漏说明时，可从当前注释补缺并保留 `doc_comment` 来源。校验失败整份回滚。成功时在同一事务发布 `physical_revision=1`、`semantic_revision=1`、语义基线与 ready 状态。完整字段及示例见 [v5 协议](../skills/use-code-map/references/protocol.md)。
 
 `base` 绑定初建任务标识，避免暂存物理版本始终为零时接受旧结果。写入前后复核源码清单、配置和适配器。文件归属覆盖校验不等于证明 Agent 已阅读或理解源码；完整阅读通过任务要求与真实执行记录验收。
 
@@ -226,7 +226,7 @@ TS 重载和合法声明合并使用一个逻辑符号，保留多条 declaratio
 | `maintenance` | 已接受请求的规范化哈希与原 base | 幂等重放 |
 | 初建任务 | 暂存事实、任务标识、文件与节点引用、原 base 和输出 schema | 一次语义提交；恢复时更换任务，拒绝旧结果 |
 
-当前数据库 schema 4 将 Cluster／Node 的旧 `purpose`、File 的旧 `content` 迁入 `instructions`，来源随对应字段迁移，删除当前库旧语义列。无旧文件内容时保留 missing，不回退到旧文件用途。升级前以 SQLite 备份原索引，再在租约和事务内迁移；失败整批回滚。保留事实、对象 ID、归属、重要性、已接受基线和两个版本，无需重建。旧协议任务全部失效，下一次符合条件的 Stop 重新生成工作单。多跳路径按请求生成。
+当前数据库 schema 5 将 Cluster／Node 的旧 `purpose`、File 的旧 `content` 迁入 `instructions`，来源随对应字段迁移，删除当前库旧语义列。无旧文件内容时保留 missing，不回退到旧文件用途。schema 4 升级仅更新任务格式并失效旧工作单。升级前以 SQLite 备份原索引，再在租约和事务内迁移；失败整批回滚。保留事实、内部对象 ID、归属、重要性、已接受基线和两个版本，无需重建。下一次符合条件的 Stop 重新生成工作单。多跳路径按请求生成。
 
 查询索引覆盖规范路径、`(cluster_id, path)`、限定名、边的两个端点、诊断所属节点和重点节点的反向导航。入边与出边查询共享 `edges` 表。
 
@@ -340,10 +340,10 @@ CLI 和独立 MCP 接口共用严格输入校验和查询协议。查询按响�
 | 选择方式 | 返回 |
 |---|---|
 | 仅 `root` | Cluster 分页列表，含 `cluster_id`、名称、用途、成员数和复核状态 |
-| `cluster_id` | 指定 Cluster 的完整成员清单，含 `file_id`、相对路径、文件用途、来源和状态 |
+| `cluster_key`，兼容 `cluster_id` | 指定 Cluster 的完整成员清单，含 `file_id`、相对路径、文件说明、来源和状态 |
 | `scope_path` | 指定目录的文件结构清单，含路径、`file_id`、Cluster 归属和简短用途 |
 
-`cluster_id` 与 `scope_path` 互斥。`scope_path` 是相对 `root` 的**目录路径**，例如 `orders`，`.` 表示根目录。协议统一用 `/`，按路径段筛选，`orders` 不匹配 `orders-old`。拒绝文件路径、绝对路径和越界路径。批量文件路径由下一个工具的 `paths` 指定。
+`cluster_key`、`cluster_id` 与 `scope_path` 互斥。`scope_path` 是相对 `root` 的**目录路径**，例如 `orders`，`.` 表示根目录。协议统一用 `/`，按路径段筛选，`orders` 不匹配 `orders-old`。拒绝文件路径、绝对路径和越界路径。批量文件路径由下一个工具的 `paths` 指定。
 
 成员列表按路径分页。Agent 可用物理目录找到文件，再查少数目标文件详情。
 
@@ -362,17 +362,17 @@ CLI 和独立 MCP 接口共用严格输入校验和查询协议。查询按响�
 
 ### 9.4 `map_inspect_node` 检查节点及直接关系
 
-`target_id`、`target_ids`、`query` 三选一。`target_ids` 每批 1–32 项。`query` 按限定名或短名称定位单节点，选填 `file_id` 限定定义所在文件。多个同名节点返回候选 ID 和定义位置。
+选择 `path` + `name`、`targets`、兼容的 `target_id`／`target_ids` 或全局 `query`。批量为 1–32 项。`query` 按限定名或短名称定位，选填 `file_id` 限定文件。多个同名节点返回候选及可复制的 `reference`。优先用限定名；同一限定名仍重复时，增加 1 起始的声明行 `start_line`，同一行再增加 0 起始的 UTF-8 声明字节位置 `start_byte`。重载的多处声明按逻辑节点去重。禁止歧义写入。
 
 每个结果包含目标 `instructions`、签名、定义位置、直接入边和出边。普通节点的 `instructions` 可以为空。边保留类型、两端节点 ID 和调用点或引用证据。`include_regions` 默认为 false，可附目标自身的 Region 事实。
 
-单项始终查一跳，批量按输入顺序返回多项。继续分析邻居时，使用其 ID 发起检查或追踪。
+单项始终查一跳，批量按输入顺序返回多项。继续分析邻居时，可直接使用其 `other_reference` 发起检查或追踪。
 
 ### 9.5 `map_trace_node_paths` 追踪节点的多跳路径
 
 | 输入 | 规则 |
 |---|---|
-| `target_id` | 必填，起点节点 ID |
+| `path` + `name` 或兼容的 `target_id` | 必填，起点节点；名称有歧义时附声明位置 |
 | `direction` | `upstream`、`downstream`、`both`，默认 `downstream` |
 | `max_depth` | 从起点计的最大边数，默认 3，范围 1–8 |
 | `relation_types` | 已支持类型的非空列表，默认 `CALLS` |
@@ -397,7 +397,7 @@ CLI 与 stdio MCP 通过同一入口校验整个纳入源码集合，包括新�
 
 `physical_index.status: "valid"` 只说明物理索引已校验；对象的 `semantics.status` 独立报告语义复核状态，解析覆盖率另行报告。锁忙返回 `INDEX_REFRESHING`，无法证明当前结果有效返回 `INDEX_STALE`，版本变化使游标失效。
 
-MCP 每进程最多 4 个读取任务，队列上限 16，校验等待上限 8 秒。全量校验、同步和批量查询分别测量；现有性能门槛继续保留，v4 需要重新实测。
+MCP 每进程最多 4 个读取任务，队列上限 16，校验等待上限 8 秒。全量校验、同步和批量查询分别测量；现有性能门槛继续保留，v5 需要重新实测。
 
 ## 10. 可扩展语言适配器
 
@@ -447,9 +447,9 @@ Stop → 有时限的本地 sync → 完整工作单登记 → 主回合结束
 
 只有显式设置 maintenance_mode=main 才允许一次 Stop block。维护 Agent 不编辑源码、不直接写索引、不派发任务，只返回 JSON。Stop 仅接收已登记、同会话及同回合的续跑结果；普通聊天 JSON 不进入写入器。无效、缺失、超限和冲突结果保留待办；实际失败的相同版本任务不自动重跑。
 
-补丁使用 `op: create|update|delete|keep` 和 `object: cluster|file|node`。Cluster 用唯一 key，文件和节点用索引 UUID。三类说明统一为 instructions。Cluster create 要求说明和最终成员，delete 要求最终无成员。文件／节点 create 选择重要对象并提交说明，delete 取消选择和说明，保留事实及文件归属；文件降级不自动取消其重点节点。update 修改指定字段；普通文件可以只改归属。keep 不带变更字段，只确认已有说明。每对象最多一条操作。
+补丁使用 `op: create|update|delete|keep` 和 `object: cluster|file|node`。Cluster 用唯一 key，文件用相对 path，节点用 path + name；名称有歧义时附声明位置。引用先解析为内部 UUID，再检查重复、所有权和任务范围。三类说明统一为 instructions。Cluster create 要求说明和最终成员，delete 要求最终无成员。文件／节点 create 选择重要对象并提交说明，delete 取消选择和说明，保留事实及文件归属；文件降级不自动取消其重点节点。update 修改指定字段；普通文件可以只改归属。keep 不带变更字段，只确认已有说明。每对象最多一条操作。
 
-文件与标准输入共享 UTF-8 格式和 64 KiB 上限。base 绑定工作区、协议和两个版本，自动任务还绑定工作单范围。先校验最终结构，整份事务提交；已复核对象绑定最终指纹，省略项保持原基线。相同规范数组和原 base 可幂等重放；其余旧版本请求返回 VERSION_CONFLICT，结果不写入、基线不推进。下一次符合条件的正常 Stop 从基线与最新事实重新生成待办，不累计会话增量。完整字段见 [v4 协议](../skills/use-code-map/references/protocol.md)。
+文件与标准输入共享 UTF-8 格式和 64 KiB 上限。base 绑定工作区、协议和两个版本，自动任务还绑定工作单范围。先校验最终结构，整份事务提交；已复核对象绑定最终指纹，省略项保持原基线。相同规范数组和原 base 可幂等重放；其余旧版本请求返回 VERSION_CONFLICT，结果不写入、基线不推进。下一次符合条件的正常 Stop 从基线与最新事实重新生成待办，不累计会话增量。完整字段见 [v5 协议](../skills/use-code-map/references/protocol.md)。
 
 ## 13. 存储、配置与安全边界
 
@@ -481,7 +481,7 @@ Hook 使用 `./hooks/hooks.json`。Windows 在 Node 中读取 `PLUGIN_ROOT` 并�
 
 ## 15. 最脆弱前提与降级
 
-首次全量语义构建的主要成本是 Agent 阅读。Agent 自行安排工具读取，最后交付一份语义结果。结果超限时明确失败并保留暂存事实，不静默截断。发布门槛要求覆盖全部纳入文件。自动维护依赖受信任的 Hook 与拥有源 thread 的宿主连接；缺少隔离能力时保留待办，手动维护使用当前 v4 接口。
+首次全量语义构建的主要成本是 Agent 阅读。Agent 自行安排工具读取，最后交付一份语义结果。结果超限时明确失败并保留暂存事实，不静默截断。发布门槛要求覆盖全部纳入文件。自动维护依赖受信任的 Hook 与拥有源 thread 的宿主连接；缺少隔离能力时保留待办，手动维护使用当前 v5 接口。
 
 大仓库分别测量文件哈希、TS 项目重分析和高扇出追踪成本。文件浏览保持清单完整，节点导航和路径输出分别遵循各自的预算。
 
@@ -506,7 +506,7 @@ Hook 使用 `./hooks/hooks.json`。Windows 在 Node 中读取 `PLUGIN_ROOT` 并�
 
 ### 16.1 初次构建
 
-用户选择 `code-map-init`。索引器生成暂存事实和任务。Agent 读取 3 个纳入文件，用已有 ID 一次输出 Cluster、文件和重点节点的语义 JSON。统一写入器校验覆盖、引用和原基线，在事务中发布修订对 `(1,1)`。2 个排除文件不参与任务。
+用户选择 `code-map-init`。索引器生成暂存事实和任务。Agent 读取 3 个纳入文件，用路径和节点名称一次输出 Cluster、文件和重点节点的语义 JSON。统一写入器校验覆盖、引用和原基线，在事务中发布修订对 `(1,1)`。2 个排除文件不参与任务。
 
 ### 16.2 日常查询
 

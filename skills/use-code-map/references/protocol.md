@@ -1,7 +1,8 @@
-# Code Map Query & Maintenance Protocol (v4)
+# Code Map Query & Maintenance Protocol (v5)
 
-Schema version is `4`. Old version fields and semantic patch envelopes are rejected.
-Paths are workspace-relative with `/`. File and Node IDs are indexer-issued UUIDs.
+Schema version is `5`. Old version fields and semantic patch envelopes are rejected.
+Paths are workspace-relative with `/`. Semantic targets use Cluster keys, file paths, and node path/name references.
+UUIDs remain internal identities and compatible read-only query selectors.
 CLI and optional stdio MCP use the same query entry and validators.
 
 ## Common input and output
@@ -36,11 +37,11 @@ page one. An indivisible oversized item returns `RESPONSE_ITEM_TOO_LARGE`.
 
 | Selector | Returns |
 |---|---|
-| only `root` | Paginated cluster list: `cluster_id`, `name`, `semantics`, `member_count`. |
-| `cluster_id` | That cluster's members by path: `file_id`, `path`, `semantics`. |
+| only `root` | Paginated cluster list: `cluster_id`, `key`, `name`, `semantics`, `member_count`. |
+| `cluster_key` (or legacy `cluster_id`) | That cluster's members by path: `file_id`, `path`, `semantics`. |
 | `scope_path` | A directory's file structure: `file_id`, `path`, `cluster_id`, `semantics`. |
 
-`cluster_id` and `scope_path` are mutually exclusive. `scope_path` is a relative directory
+`cluster_key`, `cluster_id` and `scope_path` are mutually exclusive. `scope_path` is a relative directory
 (`.` = root), matched segment-wise (`orders` does not match `orders-old`); file paths, absolute
 paths and out-of-root paths are rejected.
 
@@ -48,35 +49,45 @@ paths and out-of-root paths are rejected.
 
 Selector is one of `scope_path` | `file_ids` | `paths` (default `scope_path="."`). `file_ids`
 and `paths` take 1-32 items per batch. Each file item: `file_id`, `path`, `language`,
-`parse_status`, `cluster_id`, `important`, `semantics` (`status`, `instructions`, `instructions_source`),
-`highlights` (`node_id`, `name`, `kind`, `semantics`),
+`parse_status`, `cluster_id`, `cluster_key`, `important`, `semantics` (`status`, `instructions`, `instructions_source`),
+`highlights` (`node_id`, `reference`, `name`, `kind`, `semantics`),
 `navigation_status` (`ok`/`empty`/`pending`) and `pending_highlight_count`. Batch items carry a
 `request` key and an independent `status`; a single miss returns `NOT_FOUND` while the rest
 continue (overall `partial`).
 
 ## map_inspect_node
 
-Selector is one of `target_id` | `target_ids` (1-32) | `query` (optionally `file_id`). Each
-result: `semantics`, `signature` (<=512 chars, `signature_truncated` when cut), `status`,
+Selector is one of `path` + `name` | `targets` (1-32 readable node references) |
+legacy `target_id` | `target_ids` (1-32) | `query` (optionally `file_id`). Optional
+`start_line` and `start_byte` disambiguate path/name selectors. Each
+result: `reference`, `semantics`, `signature` (<=512 chars, `signature_truncated` when cut), `status`,
 definition `location` (path, file_hash, lines, bytes), `out_edges` and `in_edges`. Each edge:
-`edge_id`, `relation_type`, `direction`, `other_node_id`/`other_name`/`other_kind`, `binding`,
+`edge_id`, `relation_type`, `direction`, `other_node_id`/`other_reference`/`other_name`/`other_kind`, `binding`,
 `target_role`, `branch_context`, `evidence` location. `include_regions` (default false) adds the
 target's own `regions` (`region_id`, `syntax_type`, `ast_path`, `location`). A `query` with
 multiple matches returns `status: "candidates"` and a candidate list (`node_id`, `name`,
-`qualified_name`, `path`, `start_line`).
+`qualified_name`, `path`, `start_line`, `reference`). Path/name matches use the same candidate
+response. Readable batch misses/ambiguities carry per-item status and overall `partial`.
+
+Only `root` and one selector are required. To discover a location from a known symbol name,
+use `{"root":"D:/projects/shop","query":"createOrder"}`; no path is needed. This is exact
+short/qualified-name search, and multiple matches are normal candidate results. A supplied
+`path` + `name` is the alternative for inspecting a known location. `reference` supplements
+the node details; it is not the entire query result. Trace still takes a known starting node
+through `path` + `name` or a compatible `target_id`.
 
 ## map_trace_node_paths
 
 | Input | Rule |
 |---|---|
-| `target_id` | Required start node. |
+| `path` + `name` (or legacy `target_id`) | Required start node; optional declaration position for disambiguation. |
 | `direction` | `upstream`/`downstream`/`both` (default `downstream`). |
 | `max_depth` | Max edges from start, default 3, range 1-8. |
 | `relation_types` | Non-empty subset of `IMPORTS`/`CALLS`/`REFERENCES`/`INHERITS`/`IMPLEMENTS` (default `CALLS`). |
 | `max_steps` | Total path extensions across directions, default 80, range 1-200. |
 
 Output: `path_steps` (`step_id`, `parent_step_id`, `node_id`, `edge_id`, `depth`, `direction`,
-`path_kind` `call`/`relation`, optional `cycle_to_step_id`), deduped `nodes` and `edges` tables,
+`path_kind` `call`/`relation`, optional `cycle_to_step_id`), deduped `nodes` (with readable `reference`, null for non-declarations) and `edges` tables,
 `frontier` stop points (`step_id`/`node_id`/`direction`/`reason`/`evidence`) and
 `traversal_status` (`complete`/`partial`). Frontier reasons: `leaf`, `cycle`, `external`,
 `declaration_only`, `unresolved_call`, `unknown_callback_trigger`, `depth_limit`, `step_limit`.
@@ -88,31 +99,32 @@ ancestor step and ends that branch.
 
 Lifecycle errors: `NOT_ENABLED`, `INDEX_BUILDING`, `INDEX_NOT_READY`, `INDEX_SUSPENDED`.
 Query errors include `INVALID_ARGUMENT`, `PATH_OUTSIDE_ROOT`, `NOT_FOUND`, `CURSOR_EXPIRED`,
-`RESPONSE_ITEM_TOO_LARGE`, `QUERY_BUSY`, `INDEX_REFRESHING` and `INDEX_STALE`.
+`AMBIGUOUS_TARGET`, `RESPONSE_ITEM_TOO_LARGE`, `QUERY_BUSY`, `INDEX_REFRESHING` and `INDEX_STALE`.
 `INDEX_REFRESHING` means writing or verification is still in progress; `INDEX_STALE` means the
 result cannot be verified. Retry from a fresh page after the source settles.
 
 ## Bootstrap
 
 `init --root PATH` parses physical facts at revision zero and returns a `task_file` and original
-`base`. The task file contains the complete included file manifest, file/Node UUID references,
-declaration locations, instructions and a JSON schema generated by the shared submission module.
+`base`. The task file contains the complete included file manifest, file paths, node names,
+disambiguating declaration positions, instructions and a JSON schema generated by the shared submission module.
 Read source with ordinary host tools; normal map queries remain gated before publication.
 
-Return one semantic tree. IDs below are illustrative; use those supplied by the task.
+Return one semantic tree. File paths are relative to the workspace; node names are relative
+to their containing file. Copy disambiguating declaration positions from the task when supplied.
 
 ```json
 {"clusters":[{"key":"orders","name":"Orders","instructions":"Handle order creation","files":[
-  {"id":"00000000-0000-4000-8000-000000000001","important":true,
+  {"path":"orders/service.py","important":true,
    "instructions":"Validate and save orders",
-   "highlights":[{"id":"00000000-0000-4000-8000-000000000002","instructions":"Create an order"}]},
-  {"id":"00000000-0000-4000-8000-000000000003"}
+   "highlights":[{"name":"create_order","instructions":"Create an order"}]},
+  {"path":"orders/validators.py"}
 ]}]}
 ```
 
 Each included file must appear exactly once under a Cluster. Only selected files require
-descriptions. Ordinary files may have selected Nodes. Highlights use Node UUIDs and require
-definitions in the containing file, maximum eight. All three object types use one trimmed,
+descriptions. Ordinary files may have selected Nodes. Highlights use `name` and optional `start_line`/`start_byte` and require
+a unique definition in the containing file, maximum eight. All three object types use one trimmed,
 nonempty `instructions` string, maximum 240 characters. Current doc comments may fill missing
 selected descriptions with `doc_comment` provenance. Unknown fields and references are rejected.
 
@@ -130,22 +142,46 @@ and issues a new task/base. Never attach a fresh base to an old generated result
 
 ## Semantic operations
 
-`annotate --prepare [--scope ID]` verifies/refreshes facts, then returns `base`, current objects,
-saved semantics and source locations. A query already providing these can replace prepare.
+`annotate --prepare [--scope JSON_REFERENCE]` verifies/refreshes facts, then returns `base`, current objects,
+saved semantics and source locations. Scope references are JSON objects such as
+`{"object":"cluster","key":"orders"}`, `{"object":"file","path":"orders/service.py"}` or
+`{"object":"node","path":"orders/service.py","name":"create_order"}`. Legacy ID scopes
+remain accepted. A query already providing these can replace prepare.
 Submit the original `base` with `annotate --apply --base BASE --input FILE|-`.
 Both inputs accept one UTF-8 JSON array, at most 64 KiB including file input.
 
 ```json
 [
   {"op":"create","object":"cluster","key":"payments","instructions":"Handle payment authorization"},
-  {"op":"update","object":"file","id":"00000000-0000-4000-8000-000000000004","cluster":"payments"},
-  {"op":"create","object":"node","id":"00000000-0000-4000-8000-000000000005","instructions":"Authorize payment"},
+  {"op":"update","object":"file","path":"payments.ts","cluster":"payments"},
+  {"op":"create","object":"node","path":"payments.ts","name":"authorize","instructions":"Authorize payment"},
   {"op":"keep","object":"cluster","key":"orders"}
 ]
 ```
 
 `op` is `create`, `update`, `delete` or `keep`; `object` is `cluster`, `file` or `node`.
-Cluster targets use a unique logical `key`; file/Node targets use indexer-issued UUID `id`.
+| object | Target fields | Example |
+|---|---|---|
+| `cluster` | `key` (stable logical key, independent of display `name`) | `{"key":"orders"}` |
+| `file` | `path` | `{"path":"orders/service.py"}` |
+| `node` | `path`, `name`, optional `start_line`/`start_byte` | `{"path":"orders.ts","name":"OrderService.createOrder"}` |
+
+Names match exact qualified or short names within the file, case-sensitively. A short name is
+accepted only when it identifies one node. Multiple declaration locations of one logical node
+(e.g. overloads) count once. Qualified names usually resolve ambiguity. If two nodes have the
+same qualified name, add the 1-based declaration `start_line`; if they share a line, also add
+the 0-based UTF-8 `start_byte`. Positions filter definition starts, not arbitrary body locations.
+Inspection candidates, node details, file highlights, relation neighbors and trace nodes supply
+copyable `reference` objects. Bootstrap and Stop tasks provide the same references. No target
+UUID lookup is required. An unresolved ambiguity rejects the whole write with
+`AMBIGUOUS_TARGET` and readable candidates in `error.fields`; trace errors put candidates in
+`recovery`. Never choose the first match.
+
+Paths normalize `./` and Windows separators to `/`. Absolute paths, parent segments, NULs and
+files outside the included index are rejected. References resolve against the bound snapshot
+before duplicate, ownership and allowed-scope checks. Aliases for one object cannot bypass the
+one-operation rule. Node-to-file ownership comes from indexed definitions. Target positions
+are selectors, not semantic changes; `locations` remains optional supporting evidence.
 
 | op | Cluster | File or Node |
 |---|---|---|
@@ -165,8 +201,8 @@ source, never copied snippets. Paths, line ranges and automatic scope are checke
 
 A base binds schema, workspace and both versions. Task bases additionally bind the registered
 worklist and allowed scope. Automatic scope comes from baseline differences, affected members,
-unassigned files and their nodes; `candidates` stays empty. Use verify queries to obtain IDs
-without changing the original base. Do not invent IDs or replace the base on an old result.
+unassigned files and their nodes; `candidates` stays empty. Use verify queries to inspect
+path/name references without changing the original base. Do not replace the base on an old result.
 
 The indexer acquires a lease, checks source and versions, validates final assignments and
 selection, then commits the whole array. It computes fingerprints itself and binds reviewed
@@ -177,7 +213,8 @@ write; other stale submissions return `VERSION_CONFLICT` and roll back the entir
 
 ## Stop and the host adapter
 
-Stop performs bounded local sync and registers a full worklist with `reviews`,
+Stop performs bounded local sync and registers a full worklist with `reviews`
+(`kind` plus Cluster `key`, file `path`, or node `path`/`name`/optional position),
 `unassigned_files`, empty `candidates`, session, turn, worklist ID and original base.
 Default Stop returns `{}`. Without an owning host connection, tasks remain pending and can
 be maintained manually; the next normal Stop can supersede pending work without a new edit.
@@ -198,13 +235,15 @@ Actual failed/limited tasks do not automatically repeat at the same version pair
 
 ## Upgrade existing indexes
 
-Schema 1-3 upgrades to schema 4 on the next enabled-workspace query or write, with a leased,
+Schema 1-4 upgrades to schema 5 on the next enabled-workspace query or write, with a leased,
 transactional SQLite backup. No initialization or fact rebuild is required. Existing IDs,
 assignments, importance, accepted baselines and both revisions are retained. Cluster/Node
 `purpose` becomes `instructions`; file `content` becomes `instructions`. File purpose is not
 used as a fallback. A selected file without old content stays missing until reviewed.
 File/Node provenance follows the corresponding old field. Live old columns are removed;
-all later writes and query responses use only the new semantic fields. Upgrade failures roll
+all later writes and query responses use only the new semantic fields. Schema 4 data needs
+no column rewrite: schema 5 invalidates persisted UUID worklists and old task bases, while
+all relations and accepted baselines retain internal UUIDs. Upgrade failures roll
 back; the backup preserves old fields. Old task bases and old result formats are rejected,
 and old-protocol tasks are superseded, including failed tasks that could block new work.
 

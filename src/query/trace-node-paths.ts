@@ -7,6 +7,7 @@
 // are `relation`. No confidence, probability or guessed targets are produced.
 
 import { QueryContext, QueryError, clampMaxBytes, fitItems, resolveCursorOffset, inputFingerprint, type CommonOutput, type PageInfo } from './protocol.js';
+import type { NodeReference } from '../workspace/targets.js';
 import type { EvidenceLocation } from './inspect-node.js';
 
 export const SUPPORTED_RELATIONS = ['IMPORTS', 'CALLS', 'REFERENCES', 'INHERITS', 'IMPLEMENTS'] as const;
@@ -14,7 +15,11 @@ export type RelationType = (typeof SUPPORTED_RELATIONS)[number];
 
 export interface TraceInput {
   root: string;
-  target_id: string;
+  target_id?: string;
+  path?: string;
+  name?: string;
+  start_line?: number;
+  start_byte?: number;
   direction?: 'upstream' | 'downstream' | 'both';
   max_depth?: number;
   relation_types?: RelationType[];
@@ -54,6 +59,7 @@ export interface Frontier {
 }
 
 export interface TraceNode {
+  reference: NodeReference | null;
   node_id: string;
   name: string;
   kind: string;
@@ -104,9 +110,14 @@ export function mapTraceNodePaths(input: TraceInput, prepared?: import('./protoc
   const ctx = QueryContext.open(input.root, prepared);
   try {
     return ctx.run(input.max_bytes, () => {
-      if (!input.target_id) throw new QueryError('INVALID_ARGUMENT', 'target_id is required', 2);
-      const target = ctx.db.get<{ node_id: string }>('SELECT node_id FROM nodes WHERE node_id = ?', input.target_id);
-      if (!target) throw new QueryError('NOT_FOUND', `unknown target_id: ${input.target_id}`, 2);
+      const readable = input.path !== undefined || input.name !== undefined;
+      if (Number(input.target_id !== undefined) + Number(readable) !== 1 || (readable && (!input.path || !input.name))) {
+        throw new QueryError('INVALID_ARGUMENT', 'choose target_id or path + name');
+      }
+      if (!readable && (input.start_line !== undefined || input.start_byte !== undefined)) throw new QueryError('INVALID_ARGUMENT', 'declaration positions require path and name');
+      const targetId = readable ? ctx.targets.node({ path: input.path!, name: input.name!, start_line: input.start_line, start_byte: input.start_byte }).node_id : input.target_id!;
+      const target = ctx.db.get<{ node_id: string }>('SELECT node_id FROM nodes WHERE node_id = ?', targetId);
+      if (!target) throw new QueryError('NOT_FOUND', `unknown target_id: ${targetId}`, 2);
 
       const direction = input.direction ?? 'downstream';
       if (!['upstream', 'downstream', 'both'].includes(direction)) throw new QueryError('INVALID_ARGUMENT', 'direction must be upstream|downstream|both', 2);
@@ -128,12 +139,12 @@ export function mapTraceNodePaths(input: TraceInput, prepared?: import('./protoc
       let truncated = false;
 
       const rootStepId = `s${stepSeq++}`;
-      steps.push({ step_id: rootStepId, parent_step_id: null, node_id: input.target_id, edge_id: null, depth: 0, direction: direction === 'upstream' ? 'upstream' : 'downstream', path_kind: 'call' });
+      steps.push({ step_id: rootStepId, parent_step_id: null, node_id: targetId, edge_id: null, depth: 0, direction: direction === 'upstream' ? 'upstream' : 'downstream', path_kind: 'call' });
 
       const queue: QueueItem[] = [];
       const startDirections: ('upstream' | 'downstream')[] = direction === 'both' ? ['downstream', 'upstream'] : [direction];
       for (const d of startDirections) {
-        queue.push({ nodeId: input.target_id, stepId: rootStepId, depth: 0, direction: d, pathKind: 'call', ancestors: [input.target_id], ancestorSteps: [rootStepId] });
+        queue.push({ nodeId: targetId, stepId: rootStepId, depth: 0, direction: d, pathKind: 'call', ancestors: [targetId], ancestorSteps: [rootStepId] });
       }
 
       let extensions = 0;
@@ -170,7 +181,7 @@ export function mapTraceNodePaths(input: TraceInput, prepared?: import('./protoc
           const cycleIndex = cur.ancestors.indexOf(otherId);
           if (cycleIndex >= 0) {
             const stepId = `s${stepSeq++}`;
-            steps.push({ step_id: stepId, parent_step_id: cur.stepId, node_id: otherId, edge_id: e.edge_id, depth: cur.depth + 1, direction: cur.direction, path_kind: stepKind, cycle_to_step_id: cycleIndex === 0 ? input.target_id : cur.ancestorSteps[cycleIndex]! });
+            steps.push({ step_id: stepId, parent_step_id: cur.stepId, node_id: otherId, edge_id: e.edge_id, depth: cur.depth + 1, direction: cur.direction, path_kind: stepKind, cycle_to_step_id: cycleIndex === 0 ? targetId : cur.ancestorSteps[cycleIndex]! });
             frontier.push({ step_id: stepId, node_id: otherId, direction: cur.direction, reason: 'cycle', evidence: e.evidence });
             extensions++;
             continue;
@@ -199,7 +210,7 @@ export function mapTraceNodePaths(input: TraceInput, prepared?: import('./protoc
       }
 
       // Pagination over path_steps; nodes/edges derived from the included steps.
-      const cursorCtx = { workspaceId: v.workspace_id, physical_revision: v.physical_revision, semanticRevision: v.semantic_revision, fingerprint: inputFingerprint(['trace', input.target_id, direction, maxDepth, relationTypes, maxSteps]) };
+      const cursorCtx = { workspaceId: v.workspace_id, physical_revision: v.physical_revision, semanticRevision: v.semantic_revision, fingerprint: inputFingerprint(['trace', targetId, direction, maxDepth, relationTypes, maxSteps]) };
       const offset = resolveCursorOffset(input.cursor, cursorCtx);
       const base = ctx.envelope({ status: 'ok', freshness, page: { total: 0, returned: 0, has_more: false, next_cursor: null } });
       const nodeById = new Map<string, TraceNode | null>();
@@ -225,7 +236,7 @@ export function mapTraceNodePaths(input: TraceInput, prepared?: import('./protoc
           ...base,
           status: partial ? 'partial' : 'ok',
           page,
-          target_id: input.target_id,
+          target_id: targetId,
           traversal_status: partial ? 'partial' : 'complete',
           path_steps: included,
           nodes,
@@ -290,5 +301,5 @@ function loadTraceNode(ctx: QueryContext, nodeId: string): TraceNode | null {
       WHERE l.node_id = ? AND l.kind = 'definition' ORDER BY l.start_line LIMIT 1`,
     nodeId,
   ) ?? null;
-  return { node_id: n.node_id, name: n.name, kind: n.kind, qualified_name: n.qualified_name, definition: def };
+  return { reference: ctx.targets.reference(nodeId), node_id: n.node_id, name: n.name, kind: n.kind, qualified_name: n.qualified_name, definition: def };
 }

@@ -19,7 +19,7 @@ function sql(root, statement, ...args) {
   const db = new DatabaseSync(join(root, '.codemap', 'index.sqlite'));
   try { return db.prepare(statement).all(...args); } finally { db.close(); }
 }
-const keepOperation = (r) => ({ op: 'keep', object: r.kind, ...(r.kind === 'cluster' ? { key: r.key } : { id: r.id }) });
+const keepOperation = (r) => ({ op: 'keep', object: r.kind, ...(r.kind === 'cluster' ? { key: r.key } : { path: r.path, ...(r.kind === 'node' ? { name: r.name, start_line: r.start_line, start_byte: r.start_byte } : {}) }) });
 const tasks = (root) => sql(root, 'SELECT * FROM semantic_tasks ORDER BY updated_at, worklist_id');
 const latest = (root) => tasks(root).at(-1);
 function edit(root) {
@@ -93,7 +93,7 @@ test('default Stop registers one complete worklist without blocking; later Stop 
   assert.deepEqual(hook(ws.root), {});
   assert.equal(latest(ws.root).state, 'pending');
   const worklist = JSON.parse(latest(ws.root).worklist);
-  assert.equal(worklist.schema_version, 4);
+  assert.equal(worklist.schema_version, 5);
   assert.equal(worklist.unassigned_files.length, 25);
   assert.ok(worklist.reviews.length > 0);
   assert.deepEqual(worklist.candidates, []);
@@ -214,12 +214,12 @@ test('automatic operations cannot change an unrelated Cluster member outside bas
   const file = (await queryCommands.map_browse_files({ root: ws.root, paths: ['quiet.ts'] })).items[0];
   const original = await queryCommands.map_overview({ root: ws.root });
   const operations = [{ op: 'create', object: 'cluster', key: 'quiet', instructions: 'Independent code' },
-    { op: 'update', object: 'file', id: file.file_id, cluster: 'quiet', instructions: file.semantics.instructions },
+    { op: 'update', object: 'file', path: file.path, cluster: 'quiet', instructions: file.semantics.instructions },
     { op: 'keep', object: 'cluster', key: 'app' }];
   const applied = runCli(['annotate', '--root', ws.root, '--apply', '--base', original.base, '--input', '-'], { input: JSON.stringify(operations) });
   assert.equal(applied.code, 0, applied.stdout);
   edit(ws.root); hook(ws.root);
-  const host = fakeHost(JSON.stringify([{ op: 'update', object: 'file', id: file.file_id, instructions: 'Out of scope' }]));
+  const host = fakeHost(JSON.stringify([{ op: 'update', object: 'file', path: file.path, instructions: 'Out of scope' }]));
   const adapter = new MaintenanceAdapter(ws.root, host); t.after(() => adapter.dispose());
   await adapter.dispatch('session', 'turn');
   assert.equal(latest(ws.root).state, 'failed');

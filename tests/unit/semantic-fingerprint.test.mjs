@@ -54,7 +54,7 @@ test('schema upgrade keeps a consistent v1 backup and does not infer file import
   assert.throws(() => upgraded.upgrade(), LeaseConflict);
   releaseLease(upgraded, active);
   upgraded.upgrade();
-  assert.equal(upgraded.get("SELECT value FROM meta WHERE key = 'schema_version'").value, '4');
+  assert.equal(upgraded.get("SELECT value FROM meta WHERE key = 'schema_version'").value, '5');
   assert.equal(upgraded.get('SELECT important FROM files').important, 0);
   assert.equal(semanticSnapshot(upgraded).get('file:f').semantics.status, 'not_selected');
   assert.equal(upgraded.get('SELECT instructions FROM semantics').instructions, 'legacy content');

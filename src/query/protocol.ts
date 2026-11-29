@@ -5,6 +5,7 @@
 import { openWorkspace, closeWorkspace, loadConfig, type WorkspaceContext } from '../workspace/context.js';
 import { configFingerprint, discover, discoverAsync, hashFile, type DiscoveryConfig } from '../workspace/discovery.js';
 import { managedPath, toProtocolPath } from '../workspace/paths.js';
+import { TargetResolver, TargetError } from '../workspace/targets.js';
 import { isAbsolute } from 'node:path';
 import { enablementHint } from '../workspace/lifecycle.js';
 import { PROTOCOL_VERSION, SCHEMA_VERSION } from '../storage/database.js';
@@ -294,10 +295,19 @@ export class QueryContext {
     return snapshot.ready ?? cacheFreshness(snapshot, mode, discover(snapshot.root, snapshot.config).manifestHash);
   }
 
+  private targetResolver?: TargetResolver;
+  get targets(): TargetResolver { return this.targetResolver ??= new TargetResolver(this.db); }
+
   run<T extends CommonOutput>(maxBytes: number | undefined, fn: () => T): T {
     this.assertReady();
     return this.db.readTransaction(() => {
-      const result = fn();
+      let result: T;
+      try { result = fn(); }
+      catch (err) {
+        if (err instanceof TargetError) throw new QueryError(err.code, err.message, 2,
+          err.candidates.length ? JSON.stringify(err.candidates.slice(0, 8)) : null);
+        throw err;
+      }
       const paths = new Map<string, string | null>();
       function collect(value: unknown): void {
         if (!value || typeof value !== 'object') return;

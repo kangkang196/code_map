@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PROTOCOL_VERSION } from '../storage/database.js';
 import { readWorkspaceState } from '../index/build.js';
 import { semanticSnapshot } from './baseline.js';
+import { TargetResolver, TargetError, ObjectReferenceSchema } from '../workspace/targets.js';
 import { submissionBase } from './base.js';
 export function objectLocations(db, kind, id) {
     if (kind === 'cluster')
@@ -17,18 +18,51 @@ export function prepareWorklist(db, opts = {}) {
     const snapshot = semanticSnapshot(db);
     const worklistId = randomUUID();
     const reviews = [];
-    const scope = opts.scope?.length ? new Set(opts.scope) : null;
+    const resolver = new TargetResolver(db);
+    const scope = opts.scope?.length ? new Set(opts.scope.map((input) => {
+        // Keep legacy ID scopes for callers; readable scopes are explicit JSON object references.
+        if (!input.trimStart().startsWith('{'))
+            return input;
+        let raw;
+        try {
+            raw = JSON.parse(input);
+        }
+        catch {
+            throw new TargetError('INVALID_ARGUMENT', 'scope must be an object reference');
+        }
+        const parsed = ObjectReferenceSchema.safeParse(raw);
+        if (!parsed.success)
+            throw new TargetError('INVALID_ARGUMENT', 'scope must identify a Cluster key, file path or node path + name');
+        const ref = parsed.data;
+        if (ref.object === 'file')
+            return resolver.file(ref.path).file_id;
+        if (ref.object === 'node')
+            return resolver.node(ref).node_id;
+        const id = db.get('SELECT cluster_id FROM clusters WHERE key = ?', ref.key)?.cluster_id;
+        if (!id)
+            throw new TargetError('NOT_FOUND', `unknown Cluster key: ${ref.key}`);
+        return id;
+    })) : null;
     if (scope)
         for (const id of scope)
             if (![...snapshot.values()].some((o) => o.id === id))
-                throw new Error(`NOT_FOUND: unknown scope ${id}`);
+                throw new TargetError('NOT_FOUND', `unknown scope ${id}`);
     for (const o of snapshot.values()) {
         if (scope ? !scope.has(o.id) : !['missing', 'needs_review'].includes(o.semantics.status))
             continue;
         const locations = objectLocations(db, o.kind, o.id);
-        const key = o.kind === 'cluster' ? db.get('SELECT key FROM clusters WHERE cluster_id = ?', o.id)?.key : undefined;
-        reviews.push({ kind: o.kind, id: o.id, ...(key ? { key } : {}), semantics: o.semantics,
-            ...(o.kind === 'cluster' ? { locations } : { location: locations[0] }) });
+        if (o.kind === 'cluster') {
+            const key = db.get('SELECT key FROM clusters WHERE cluster_id = ?', o.id).key;
+            reviews.push({ kind: 'cluster', key, semantics: o.semantics, locations });
+        }
+        else if (o.kind === 'file') {
+            reviews.push({ kind: 'file', path: locations[0].path, semantics: o.semantics, location: locations[0] });
+        }
+        else {
+            const reference = resolver.reference(o.id);
+            if (reference)
+                reviews.push({ kind: 'node', ...reference, semantics: o.semantics, location: locations[0] });
+        }
     }
     const unassigned = db.all(`SELECT f.file_id AS id, f.path FROM files f LEFT JOIN clusters c ON c.cluster_id = f.cluster_id
     WHERE f.cluster_id IS NULL OR c.cluster_type = 'pending' ORDER BY f.path`);
@@ -36,7 +70,7 @@ export function prepareWorklist(db, opts = {}) {
         base: submissionBase(ws, opts.sessionId ? worklistId : undefined),
         ...(opts.sessionId ? { session_id: opts.sessionId, turn_id: opts.turnId ?? '' } : {}),
         base_physical_revision: ws.physical_revision, base_semantic_revision: ws.semantic_revision, reviews,
-        unassigned_files: unassigned.filter((f) => !scope || scope.has(f.id)).map((f) => ({ id: f.id, location: { path: f.path } })), candidates: [] };
+        unassigned_files: unassigned.filter((f) => !scope || scope.has(f.id)).map((f) => ({ path: f.path })), candidates: [] };
     if (opts.sessionId && (reviews.length || unassigned.length)) {
         const accepted = new Map(db.all('SELECT kind, id, fingerprint FROM semantic_baselines').map((r) => [`${r.kind}:${r.id}`, r.fingerprint]));
         const allowed = new Set([...snapshot].filter(([key, o]) => accepted.get(key) !== o.fingerprint || ['missing', 'needs_review'].includes(o.semantics.status)).map(([key]) => key));

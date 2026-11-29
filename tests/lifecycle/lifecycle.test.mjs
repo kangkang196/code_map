@@ -107,17 +107,17 @@ function editedWorkspace() {
 test('v2 partial operations advance only their object baseline and replay canonically', () => {
   const ws = editedWorkspace();
   const prepared = runCli(['annotate', '--root', ws.root, '--prepare']).json;
-  assert.equal(prepared.schema_version, 4);
+  assert.equal(prepared.schema_version, 5);
   assert.ok(prepared.reviews.length >= 2);
   const target = prepared.reviews.find((r) => r.kind === 'node');
-  const operations = [{ op: 'update', object: 'node', id: target.id, instructions: '更新后的节点职责' }];
+  const operations = [{ op: 'update', object: 'node', path: target.path, name: target.name, start_line: target.start_line, start_byte: target.start_byte, instructions: '更新后的节点职责' }];
   const result = apply(ws.root, prepared.base, operations);
   assert.equal(result.code, 0, result.stdout + result.stderr);
   assert.equal(result.json.semantic_revision, prepared.base_semantic_revision + 1);
   const next = runCli(['annotate', '--root', ws.root, '--prepare']).json;
-  assert.ok(!next.reviews.some((r) => r.id === target.id));
+  assert.ok(!next.reviews.some((r) => r.kind === 'node' && r.path === target.path && r.name === target.name));
   assert.ok(next.reviews.some((r) => r.kind === 'cluster'));
-  assert.equal(apply(ws.root, prepared.base, [{ instructions: operations[0].instructions, id: target.id, op: 'update', object: 'node' }]).json.already_applied, true);
+  assert.equal(apply(ws.root, prepared.base, [{ instructions: operations[0].instructions, path: target.path, name: target.name, start_line: target.start_line, start_byte: target.start_byte, op: 'update', object: 'node' }]).json.already_applied, true);
   assert.equal(apply(ws.root, prepared.base, [{ ...operations[0], instructions: 'different' }]).json.error.code, 'VERSION_CONFLICT');
 });
 
@@ -163,20 +163,20 @@ test('classification, importance and node selection are atomic and independently
   const file = runCli(['query', 'map_browse_files', '--root', ws.root, '--input', queryFile]).json.items[0];
   assert.equal(file.semantics.status, 'not_selected');
   const base = runCli(['annotate', '--root', ws.root, '--prepare']).json.base;
-  assert.equal(apply(ws.root, base, [{ op: 'create', object: 'file', id: file.file_id }]).json.error.code, 'MISSING_SEMANTICS');
-  const classified = apply(ws.root, base, [{ op: 'update', object: 'file', id: file.file_id, cluster: 'payments' }, { op: 'create', object: 'cluster', key: 'payments', instructions: '处理支付' }]);
+  assert.equal(apply(ws.root, base, [{ op: 'create', object: 'file', path: file.path }]).json.error.code, 'MISSING_SEMANTICS');
+  const classified = apply(ws.root, base, [{ op: 'update', object: 'file', path: file.path, cluster: 'payments' }, { op: 'create', object: 'cluster', key: 'payments', instructions: '处理支付' }]);
   assert.equal(classified.code, 0, classified.stdout);
   writeFileSync(queryFile, '{"query":"pay"}');
   const nodeQuery = runCli(['query', 'map_inspect_node', '--root', ws.root, '--input', queryFile]).json;
-  const selected = apply(ws.root, nodeQuery.base, [{ op: 'create', object: 'node', id: nodeQuery.focus.node_id, instructions: '申请支付' }]);
+  const selected = apply(ws.root, nodeQuery.base, [{ op: 'create', object: 'node', ...nodeQuery.focus.reference, instructions: '申请支付' }]);
   assert.equal(selected.code, 0, selected.stdout);
   writeFileSync(queryFile, '{"paths":["payment.ts"]}');
   const detail = runCli(['query', 'map_browse_files', '--root', ws.root, '--input', queryFile]).json;
   assert.equal(detail.items[0].semantics.status, 'not_selected');
   assert.equal(detail.items[0].highlights[0].semantics.status, 'reviewed');
-  const duplicate = apply(ws.root, detail.base, [{ op: 'update', object: 'node', id: nodeQuery.focus.node_id, instructions: 'changed' }, { op: 'keep', object: 'node', id: nodeQuery.focus.node_id }]);
+  const duplicate = apply(ws.root, detail.base, [{ op: 'update', object: 'node', ...nodeQuery.focus.reference, instructions: 'changed' }, { op: 'keep', object: 'node', ...nodeQuery.focus.reference }]);
   assert.equal(duplicate.json.error.code, 'DUPLICATE_TARGET');
-  const demoted = apply(ws.root, detail.base, [{ op: 'delete', object: 'node', id: nodeQuery.focus.node_id }]);
+  const demoted = apply(ws.root, detail.base, [{ op: 'delete', object: 'node', ...nodeQuery.focus.reference }]);
   assert.equal(demoted.code, 0, demoted.stdout);
 });
 
