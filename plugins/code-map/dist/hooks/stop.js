@@ -11,7 +11,7 @@ async function handleStop(event) {
     const turnId = event.turn_id;
     const workspace = openWorkspace(root);
     const ready = workspace.lifecycle.state === 'ready';
-    const mode = workspace.state?.maintenance_mode ?? 'background';
+    const mode = workspace.state?.maintenance_mode ?? 'main';
     closeWorkspace(workspace);
     if (!ready)
         return {};

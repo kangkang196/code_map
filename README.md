@@ -2,7 +2,7 @@
 
 面向 Coding Agent 的代码导航插件。按 Cluster、文件、重点节点逐级查看语义。已知路径或节点名称时直接定位，按需追踪静态路径。
 
-支持 TypeScript／JavaScript 与 Python，优先验收 Windows。v0.6 使用 v5 协议：三类语义统一为 `instructions`，目标用 key、路径和节点名称定位。默认查询自动刷新已启用索引；`PostToolUse` 提前同步已识别的源码写入；`Stop` 登记完整语义工作单。默认不阻塞主回合。后台隔离维护需要宿主接入适配器；当前真实桌面与 Agent 验收仍待完成，见 [维护验收记录](docs/index-maintenance-acceptance.md)。请审核并信任 Hook 定义。Hook 不可用时仍可手动维护。
+支持 TypeScript／JavaScript 与 Python，优先验收 Windows。v0.6 使用 v5 协议：三类语义统一为 `instructions`，目标用 key、路径和节点名称定位。默认查询自动刷新已启用索引；`PostToolUse` 提前同步已识别的源码写入；`Stop` 登记完整语义工作单。默认不阻塞主回合。后台隔离维护需要宿主接入适配器。请审核并信任 Hook 定义。Hook 不可用时仍可手动维护。
 
 首次建图从桌面 `/` 菜单选择 `code-map-init`，或显式调用 `$code-map:code-map-init`。Agent 用宿主工具读取全部纳入源码，一次提交语义 JSON；无需二次确认。
 
@@ -102,11 +102,6 @@ codex plugin add code-map@code-map-dev
 
 - [设计方案](docs/design.md)：初建 JSON、数据模型、查询和增量维护协议。
 - [实施方案](docs/implementation-plan.md)：实施顺序、文件职责、验证命令、验收与发布。
-- [M1 验收记录](docs/m1-acceptance.md)：工程测试、性能数据与待验收项。
-- [M2 验收记录](docs/m2-acceptance.md)：Hook 编排、打包与待实测项。
-- [单任务初建验收](docs/initial-build-acceptance.md)：统一写入、物理版本改名与迁移测试。
-- [依据与核实记录](docs/evidence.md)：原始需求、官方规范、依赖与当前验证边界。
-- [用户反馈](feedback.md)：原始反馈，保留不变。
 
 ## 首次建图与语义维护
 
