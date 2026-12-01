@@ -17,6 +17,7 @@ export function maintenancePrompt(worklist: Worklist): string {
     'Omit an item if you cannot verify it. Assign unassigned files only within the verified relevant scope; do not guess.',
     'You may select significant objects within the affected scope with a brief description.',
     'Use read-only tools. Do not edit source files, synchronize, apply operations or delegate work.',
+    'Only read and analyze. These limits apply to both built-in and MCP tools, including any inherited MCP services that remain available. Do not use write-capable tool actions.',
     'To inspect objects by path/name, use use-code-map queries with freshness_mode: "verify".',
     'Return exactly one JSON array matching the supplied operation schema. [] means no verified operations, not completion. Do not disguise runtime failures as [].',
     'Do not add prose or Markdown. The executor will validate and apply your response.',

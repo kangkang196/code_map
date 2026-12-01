@@ -443,7 +443,7 @@ Stop → 有界 sync → 真实待办判定
 
 保持当前默认 `main`；`maintenance_mode` 可显式选择 `background`，不自动切换模式。main 最多 block 一次，原会话、回合、route 与活动标记共同绑定最终消息。background 在 Hook 返回后独立接收结果，不从主聊天取结果，不向主聊天追加维护过程。工作单完整保存 reviews、unassigned_files、空 candidates 及原 base，同一源回合最多派发一次。
 
-后台只增加 worker 和小型 Codex／Claude CLI 适配。源上下文及实际模型、provider、推理参数在派发时固定；缺少上下文或必要参数时保持 pending。认证由原运行时管理。Codex 使用只读沙箱，Claude 仅开放读取工具；两者禁用 Hook、MCP 及可写插件。worker 在 `.codemap` 中保存派生记录，复用语义写入器。旧 MaintenanceAdapter 是可选宿主接口，不再是后台入口的必要条件。
+后台只增加 worker 和小型 Codex／Claude CLI 适配。源上下文及实际模型、provider、推理参数在派发时固定；缺少上下文或必要参数时保持 pending。认证由原运行时管理。Codex 保留只读沙箱并尽力禁用 MCP；MCP 清单不可用或部分服务无法安全禁用时仍启动，以提示词约束所有工具只做阅读分析，不将该情况记为 pending。Claude 保持读取工具及空 MCP 配置；两者禁用 Hook 及可写插件。原生沙箱不代表残留 MCP 服务已被强制隔离。worker 在 `.codemap` 中保存派生记录，复用语义写入器。旧 MaintenanceAdapter 是可选宿主接口，不再是后台入口的必要条件。
 
 Agent 只维护工作单。仅在整个工作单与源任务完全无关时，才可据此整体跳过；有关项需读源码核实，无法核实项保留待审。不得因本轮无源码修改或存在无关项而跳过全部相关项。两种模式使用同一 prompt、操作协议与作用域规则。
 

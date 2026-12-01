@@ -111,7 +111,7 @@ codex plugin add code-map@code-map-dev
 
 后台还需要源宿主提供会话、回合及可读取的上下文。Codex 可使用 `CODEX_THREAD_ID` 对应日志或显式的 `transcript_path`；其他集成须传入 `maintenance_runtime`，详见[协议](skills/use-code-map/references/protocol.md#stop-maintenance)。缺少必要能力时保留 `pending` 及原因，不自动切换模式。通过 `node "<插件路径>/dist/cli.mjs" doctor --root "<项目路径>"` 查看当前待办、任务状态及原因。
 
-后台运行时须安装在被索引项目之外，并通过绝对 PATH 目录发现；Windows 使用原生 `codex.exe`／`claude.exe`，不执行项目中的同名程序或 `.cmd` 启动脚本。Codex CLI 还须支持 `--ignore-rules` 和 `mcp list --json`：维护进程忽略可放宽沙箱的执行规则，并逐项禁用继承的 MCP。无法核对 MCP 配置或名称无法安全覆盖时保留 `pending`。
+后台运行时须安装在被索引项目之外，并通过绝对 PATH 目录发现；Windows 使用原生 `codex.exe`／`claude.exe`，不执行项目中的同名程序或 `.cmd` 启动脚本。Codex CLI 还须支持 `--ignore-rules`，维护进程忽略可放宽沙箱的执行规则，并尽力逐项禁用继承的 MCP。MCP 清单读取失败、格式不兼容或部分名称无法安全覆盖时仍启动 Agent，不因此保留 `pending`；提示词要求其只做阅读分析，不使用任何写入操作。
 
 ### 后台 Agent 的代理
 
@@ -182,4 +182,4 @@ background：Stop → 登记并启动 worker → Hook 结束
 
 后台 worker 复用源运行时的认证和配置，固定源回合的上下文快照及模型参数。Codex 从 Hook 的 `transcript_path`（或当前 `CODEX_THREAD_ID` 对应日志）读取指定回合；其他宿主须提供 `maintenance_runtime.kind` 和绝对 `transcript_path`。Claude 还须提供实际生效的 `model` 和 `effort`，以免丢失临时覆盖。快照与结果仅存入 `.codemap/maintenance/<工作单 ID>/`；认证信息不复制。缺少必要上下文或配置时保留 `pending`。
 
-Codex 使用只读沙箱，禁用 Hook、插件、MCP 和多 Agent；Claude 仅开放 Read/Grep/Glob，禁用 Hook 与 MCP。worker 使用受控写入器更新索引，Agent 无通用写权限。旧 `MaintenanceAdapter` 仍为可选宿主接口，正常后台执行不依赖桌面内部 RPC。
+Codex 使用只读沙箱，禁用 Hook、插件和多 Agent，并尽力禁用 MCP；Claude 仅开放 Read/Grep/Glob，禁用 Hook 与 MCP。原生工具保留现有权限限制；仍可用的 MCP 由提示词约束其只读使用，不视为已被沙箱强制隔离。worker 使用受控写入器更新索引。旧 `MaintenanceAdapter` 仍为可选宿主接口，正常后台执行不依赖桌面内部 RPC。

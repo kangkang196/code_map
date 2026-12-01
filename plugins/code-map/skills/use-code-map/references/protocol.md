@@ -238,8 +238,12 @@ Claude requires `maintenance_runtime.kind=claude`, `transcript_path`, and effect
 and `effort`. Missing source/runtime capability leaves `pending` with a reason.
 Snapshots/results live under `.codemap/maintenance/<worklist_id>/`; auth remains in the
 original runtime. The worker starts one independent process, disables hooks, write-capable
-plugins/MCP and delegation, then exits. Codex uses a read-only sandbox; Claude exposes only
-Read/Grep/Glob. The source chat is not resumed or appended. Runtime transcript adapters are
+plugins and delegation, and attempts to disable inherited MCP services, then exits. MCP
+inventory failure, incompatible output or unrepresentable server names do not prevent
+Agent startup or create a pending outcome. The shared prompt restricts both built-in and
+MCP tool actions to reading and analysis. Codex retains its read-only sandbox; remaining
+MCP services are prompt-constrained, not guaranteed sandbox-isolated. Claude exposes only
+Read/Grep/Glob with its empty MCP configuration. The source chat is not resumed or appended. Runtime transcript adapters are
 version-sensitive; unsupported formats stay pending rather than guessing context.
 
 Only a successful provider final-result envelope is submitted, bound to an independent
