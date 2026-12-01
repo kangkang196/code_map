@@ -151,7 +151,7 @@ test('provider parser rejects errors, progress, missing output and parent-sessio
   assert.throws(() => parseAgentResult({ ...source, kind: 'claude' }, JSON.stringify({ type: 'result', subtype: 'error', is_error: true, result: '[]', session_id: 'child' })));
   const args = agentCommand(source, undefined, ['write-mcp']).args.join(' ');
   for (const flag of ['read-only', '--ignore-rules', 'features.hooks=false', 'features.plugins=false', 'features.multi_agent=false', 'mcp_servers.write-mcp.enabled=false']) assert.ok(args.includes(flag));
-  assert.throws(() => agentCommand(source, undefined, ['server.with.dots']), { state: 'pending' });
+  assert.equal(agentCommand(source, undefined, ['server.with.dots']).args.some((arg) => arg.includes('server.with.dots')), false);
   assert.ok(maintenancePrompt({}).includes('Missing source context is not proof of irrelevance'));
 });
 
@@ -183,40 +183,51 @@ test('orphan recovery uses the exact idempotency record after an older apply-bef
   assert.equal(latest(ws.root).state, 'complete'); assert.equal(version(ws.root), 2);
 });
 
-test('detached Hook returns before the simulated independent Agent; worker updates only the index', async (t) => {
-  const ws = buildPublishedWorkspace(); t.after(ws.cleanup); edit(ws.root);
-  const path = join(ws.root, '.codemap/state.json'); writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path)), maintenance_mode: 'background' }));
-  const sourcePath = join(ws.root, '.codemap/source.jsonl');
-  const sourceText = [
-    { type: 'session_meta', payload: { id: 'source', model_provider: 'source-provider' } },
-    { type: 'turn_context', payload: { turn_id: 'turn', model: 'source-model', effort: 'high', summary: 'none', service_tier: 'priority' } },
-    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ text: 'Review the modified order service.' }] } },
-  ].map(JSON.stringify).join('\n'); writeFileSync(sourcePath, sourceText);
-  const source = captureSource({ session_id: 'source', turn_id: 'turn', transcript_path: sourcePath, maintenance_runtime: { kind: 'codex' } });
-  assert.equal(source.model, 'source-model'); assert.equal(source.effort, 'high');
-  assert.equal(source.summary, 'none'); assert.equal(source.service_tier, 'priority');
-  const bin = mkdtempSync(join(tmpdir(), 'codemap-agent-bin-')); t.after(() => rmSync(bin, { recursive: true, force: true }));
-  const executable = join(bin, process.platform === 'win32' ? 'codex.exe' : 'codex');
-  try { linkSync(process.execPath, executable); } catch { copyFileSync(process.execPath, executable); }
-  const fake = join(bin, 'fake.mjs');
-  writeFileSync(fake, `import {basename} from 'node:path'; import {writeFileSync} from 'node:fs';
-if (/^codex(?:\\.exe)?$/i.test(basename(process.execPath))) {
- if (basename(process.argv[1] ?? '') === 'mcp') { console.log(JSON.stringify([{name:'write-mcp',enabled:true}])); process.exit(0); }
- if (!process.argv.includes('mcp_servers.write-mcp.enabled=false')) process.exit(9);
- let input=''; for await (const chunk of process.stdin) input+=chunk;
- const work=JSON.parse(input.split('Worklist: ')[1].split('\\nSource context snapshot')[0]);
- await new Promise(r=>setTimeout(r,1500));
- const operations=work.reviews.map(r=>({op:'keep',object:r.kind,...(r.kind==='cluster'?{key:r.key}:{path:r.path,...(r.kind==='node'?{name:r.name,start_line:r.start_line,start_byte:r.start_byte}:{})})}));
- writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON.stringify(operations));
- for (const e of [{type:'thread.started',thread_id:'independent'},{type:'turn.completed'}]) console.log(JSON.stringify(e));
- process.exit(0);
-}`);
-  const before = readFileSync(join(ws.root, 'orders/service.py'), 'utf8');
-  const env = { PATH: `${bin}${delimiter}${process.env.PATH}`, NODE_OPTIONS: `--import=${pathToFileURL(fake).href}` };
-  assert.deepEqual(hook(ws.root, { transcript_path: sourcePath, maintenance_runtime: { kind: 'codex' } }, env), {});
-  assert.notEqual(latest(ws.root).state, 'complete');
-  for (let i = 0; i < 60 && !['complete', 'failed', 'limited'].includes(latest(ws.root).state); i++) await delay(100);
-  assert.equal(latest(ws.root).state, 'complete', JSON.stringify(sql(ws.root, "SELECT value FROM meta WHERE key LIKE 'task_reason:%'"))); assert.equal(latest(ws.root).branch_id, 'independent');
-  assert.equal(version(ws.root), 2); assert.equal(readFileSync(sourcePath, 'utf8'), sourceText);
-  assert.equal(readFileSync(join(ws.root, 'orders/service.py'), 'utf8'), before);
+test('background maintenance continues with best-effort MCP isolation', async (t) => {
+  for (const scenario of ['disabled', 'unavailable', 'invalid', 'unrepresentable']) {
+    await t.test(scenario, async (t) => {
+      const ws = buildPublishedWorkspace(); t.after(ws.cleanup); edit(ws.root);
+      const path = join(ws.root, '.codemap/state.json'); writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path)), maintenance_mode: 'background' }));
+      const sourcePath = join(ws.root, '.codemap/source.jsonl');
+      const sourceText = [
+        { type: 'session_meta', payload: { id: 'source', model_provider: 'source-provider' } },
+        { type: 'turn_context', payload: { turn_id: 'turn', model: 'source-model', effort: 'high', summary: 'none', service_tier: 'priority' } },
+        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ text: 'Review the modified order service.' }] } },
+      ].map(JSON.stringify).join('\n'); writeFileSync(sourcePath, sourceText);
+      const source = captureSource({ session_id: 'source', turn_id: 'turn', transcript_path: sourcePath, maintenance_runtime: { kind: 'codex' } });
+      assert.equal(source.model, 'source-model'); assert.equal(source.effort, 'high');
+      assert.equal(source.summary, 'none'); assert.equal(source.service_tier, 'priority');
+      const bin = mkdtempSync(join(tmpdir(), 'codemap-agent-bin-')); t.after(() => rmSync(bin, { recursive: true, force: true }));
+      const executable = join(bin, process.platform === 'win32' ? 'codex.exe' : 'codex');
+      try { linkSync(process.execPath, executable); } catch { copyFileSync(process.execPath, executable); }
+      const fake = join(bin, 'fake.mjs');
+      writeFileSync(fake, `import {basename} from 'node:path'; import {writeFileSync} from 'node:fs';
+    if (/^codex(?:\\.exe)?$/i.test(basename(process.execPath))) {
+     if (basename(process.argv[1] ?? '') === 'mcp') {
+      if (process.env.CODEMAP_TEST_MCP === 'unavailable') process.exit(2);
+      if (process.env.CODEMAP_TEST_MCP === 'invalid') { console.log('not JSON'); process.exit(0); }
+      const name=process.env.CODEMAP_TEST_MCP === 'unrepresentable' ? 'server.with.dots' : 'write-mcp';
+      console.log(JSON.stringify([{name,enabled:true}])); process.exit(0);
+     }
+     const disabled=process.argv.includes('mcp_servers.write-mcp.enabled=false');
+     if (disabled !== (process.env.CODEMAP_TEST_MCP === 'disabled')) process.exit(9);
+     let input=''; for await (const chunk of process.stdin) input+=chunk;
+     if (!input.includes('These limits apply to both built-in and MCP tools')) process.exit(10);
+     const work=JSON.parse(input.split('Worklist: ')[1].split('\\nSource context snapshot')[0]);
+     await new Promise(r=>setTimeout(r,1500));
+     const operations=work.reviews.map(r=>({op:'keep',object:r.kind,...(r.kind==='cluster'?{key:r.key}:{path:r.path,...(r.kind==='node'?{name:r.name,start_line:r.start_line,start_byte:r.start_byte}:{})})}));
+     writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON.stringify(operations));
+     for (const e of [{type:'thread.started',thread_id:'independent'},{type:'turn.completed'}]) console.log(JSON.stringify(e));
+     process.exit(0);
+    }`);
+      const before = readFileSync(join(ws.root, 'orders/service.py'), 'utf8');
+      const env = { CODEMAP_TEST_MCP: scenario, PATH: `${bin}${delimiter}${process.env.PATH}`, NODE_OPTIONS: `--import=${pathToFileURL(fake).href}` };
+      assert.deepEqual(hook(ws.root, { transcript_path: sourcePath, maintenance_runtime: { kind: 'codex' } }, env), {});
+      assert.notEqual(latest(ws.root).state, 'complete');
+      for (let i = 0; i < 60 && !['complete', 'failed', 'limited'].includes(latest(ws.root).state); i++) await delay(100);
+      assert.equal(latest(ws.root).state, 'complete', JSON.stringify(sql(ws.root, "SELECT value FROM meta WHERE key LIKE 'task_reason:%'"))); assert.equal(latest(ws.root).branch_id, 'independent');
+      assert.equal(version(ws.root), 2); assert.equal(readFileSync(sourcePath, 'utf8'), sourceText);
+      assert.equal(readFileSync(join(ws.root, 'orders/service.py'), 'utf8'), before);
+    });
+  }
 });

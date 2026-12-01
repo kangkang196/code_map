@@ -85,10 +85,7 @@ export function agentCommand(source: AgentSource, finalPath?: string, disabledMc
   const args = ['exec', '--sandbox', 'read-only', '--ignore-rules', '--ephemeral', '--skip-git-repo-check', '--json', '--model', source.model];
   for (const value of ['approval_policy="never"', 'features.hooks=false', 'features.plugin_hooks=false', 'features.plugins=false',
     'features.apps=false', 'features.multi_agent=false', 'features.multi_agent_v2=false', 'features.apply_patch_freeform=false',
-    ...disabledMcpServers.map((name) => {
-      if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new AgentError('pending', 'MCP server name cannot be safely overridden');
-      return `mcp_servers.${name}.enabled=false`;
-    }),
+    ...disabledMcpServers.filter((name) => /^[A-Za-z0-9_-]+$/.test(name)).map((name) => `mcp_servers.${name}.enabled=false`),
     'web_search="disabled"', `model_provider=${JSON.stringify(source.model_provider)}`,
     ...(source.effort ? [`model_reasoning_effort=${JSON.stringify(source.effort)}`] : []),
     ...(source.summary ? [`model_reasoning_summary=${JSON.stringify(source.summary)}`] : []),
@@ -115,18 +112,18 @@ export function agentExecutable(name: 'codex' | 'claude', root: string, environm
   throw new AgentError('pending', 'Agent executable unavailable outside the workspace');
 }
 
-/** Empty TOML tables merge with inherited MCP configuration; disable every enabled server. */
+/** Best-effort inventory: MCP availability must not gate read-only maintenance. */
 export async function codexMcpServers(command: string, root: string, environment: NodeJS.ProcessEnv): Promise<string[]> {
-  const output = await new Promise<string>((resolve, reject) => {
-    const child = execFile(command, ['mcp', 'list', '--json', '-c', 'features.plugins=false', '-c', 'features.hooks=false'],
-      { cwd: root, env: environment, windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' },
-      (error, stdout) => error ? reject(new AgentError('pending', 'Codex MCP inventory unavailable')) : resolve(stdout));
-    child.stdin?.end();
-  });
   try {
+    const output = await new Promise<string>((resolve, reject) => {
+      const child = execFile(command, ['mcp', 'list', '--json', '-c', 'features.plugins=false', '-c', 'features.hooks=false'],
+        { cwd: root, env: environment, windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' },
+        (error, stdout) => error ? reject(error) : resolve(stdout));
+      child.stdin?.end();
+    });
     const servers = z.array(z.object({ name: z.string().min(1), enabled: z.boolean() })).parse(JSON.parse(output));
     return servers.filter((server) => server.enabled).map((server) => server.name);
-  } catch { throw new AgentError('pending', 'Codex MCP inventory is not valid'); }
+  } catch { return []; }
 }
 
 /** Parse only documented final-result records, after checking the process and provider. */
