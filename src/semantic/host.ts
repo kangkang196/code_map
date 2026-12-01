@@ -63,7 +63,7 @@ export class MaintenanceAdapter {
     try {
       if (!ctx.db || ctx.lifecycle.state !== 'ready') return;
       const db = ctx.db;
-      const task = db.get<{ worklist: string }>("SELECT worklist FROM semantic_tasks WHERE turn_id = ? AND route = 'background' AND state = 'pending' ORDER BY updated_at DESC LIMIT 1", turnId);
+      const task = db.get<{ worklist: string }>("SELECT worklist FROM semantic_tasks WHERE session_id = ? AND turn_id = ? AND route = 'background' AND state = 'pending' ORDER BY updated_at DESC LIMIT 1", sourceThreadId, turnId);
       if (!task || db.get("SELECT 1 FROM semantic_tasks WHERE state IN ('running','awaiting_result')")) return;
       worklist = JSON.parse(task.worklist) as Worklist;
       const ws = readWorkspaceState(db)!;
@@ -117,7 +117,7 @@ export class MaintenanceAdapter {
       });
       const [, text] = await Promise.all([start, result]);
       completed = true;
-      await executeTask(this.root, worklist, text, 'background');
+      await executeTask(this.root, worklist, text, 'background', branch);
     } catch (err) {
       const message = (err as Error).message;
       const unavailable = !dispatched || [-32601, -32602].includes((err as { code?: number }).code ?? 0);
@@ -144,7 +144,8 @@ export class MaintenanceAdapter {
   /** Call after reconnecting to a host that owns no previous maintenance turn. */
   recoverInterruptedTasks(): void {
     const ctx = openWorkspace(this.root, true);
-    try { ctx.db?.run("UPDATE semantic_tasks SET state = 'pending', updated_at = ? WHERE route = 'background' AND state = 'running'", Date.now()); }
+    try { ctx.db?.run(`UPDATE semantic_tasks SET state = 'pending', updated_at = ? WHERE route = 'background' AND state = 'running'
+      AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'task_owner:' || worklist_id)`, Date.now()); }
     finally { closeWorkspace(ctx); }
   }
 

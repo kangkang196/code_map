@@ -76,7 +76,7 @@ export function prepareWorklist(db: Database, opts: { scope?: string[]; sessionI
     ...(opts.sessionId ? { session_id: opts.sessionId, turn_id: opts.turnId ?? '' } : {}),
     base_physical_revision: ws.physical_revision, base_semantic_revision: ws.semantic_revision, reviews,
     unassigned_files: unassigned.filter((f) => !scope || scope.has(f.id)).map((f) => ({ path: f.path })), candidates: [] };
-  if (opts.sessionId && (reviews.length || unassigned.length)) {
+  if (opts.sessionId) {
     const accepted = new Map(db.all<{ kind: string; id: string; fingerprint: string }>('SELECT kind, id, fingerprint FROM semantic_baselines').map((r) => [`${r.kind}:${r.id}`, r.fingerprint]));
     const allowed = new Set([...snapshot].filter(([key, o]) => accepted.get(key) !== o.fingerprint || ['missing', 'needs_review'].includes(o.semantics.status)).map(([key]) => key));
     const includeFile = (id: string) => {
@@ -88,7 +88,8 @@ export function prepareWorklist(db: Database, opts: { scope?: string[]; sessionI
       for (const f of db.all<{ file_id: string }>('SELECT file_id FROM files WHERE cluster_id = ?', o.id)) includeFile(f.file_id);
     }
     db.run(`INSERT INTO semantic_tasks (worklist_id, session_id, turn_id, physical_revision, semantic_revision, state, route, worklist, allowed, updated_at)
-      VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`, worklistId, opts.sessionId, opts.turnId ?? '', ws.physical_revision, ws.semantic_revision,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, worklistId, opts.sessionId, opts.turnId ?? '', ws.physical_revision, ws.semantic_revision,
+      reviews.length || worklist.unassigned_files.length ? 'pending' : 'skip',
       opts.route ?? 'background', JSON.stringify(worklist), JSON.stringify([...allowed]), Date.now());
   }
   return worklist;

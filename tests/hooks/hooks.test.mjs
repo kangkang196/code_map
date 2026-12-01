@@ -11,7 +11,8 @@ import { queryCommands } from '../../dist/query/commands.js';
 
 function hook(root, name = 'stop', extra = {}) {
   const input = typeof extra === 'string' ? extra : JSON.stringify({ cwd: root, session_id: 'session', turn_id: 'turn', ...extra });
-  const result = spawnSync(process.execPath, [join(repoRoot, 'dist', `hook-${name}.mjs`)], { input, encoding: 'utf8', windowsHide: true });
+  const result = spawnSync(process.execPath, [join(repoRoot, 'dist', `hook-${name}.mjs`)], { input, encoding: 'utf8', windowsHide: true,
+    env: { ...process.env, CODEX_THREAD_ID: '', CODE_MAP_MAINTENANCE: '' } });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
@@ -86,8 +87,9 @@ test('PostToolUse synchronizes recognized edits and old delete paths, excluding 
   assert.equal(sql(ws.root, 'SELECT physical_revision FROM workspace_state')[0].physical_revision, 3);
 });
 
-test('default Stop registers one complete worklist without blocking; later Stop retries unavailable work without new edits', (t) => {
+test('explicit background Stop registers one full worklist without blocking; later Stop retries unavailable work without new edits', (t) => {
   const ws = buildPublishedWorkspace(); t.after(ws.cleanup);
+  mode(ws.root, 'background');
   edit(ws.root);
   for (let i = 0; i < 25; i++) writeFileSync(join(ws.root, `new-${i}.ts`), `export const n${i} = ${i};`);
   assert.deepEqual(hook(ws.root), {});
@@ -126,18 +128,18 @@ test('explicit main route accepts only the bound Stop response and uses the shar
 
 test('nullable or invalid main results do not write semantics or parse ordinary chat as a patch', (t) => {
   const ws = buildPublishedWorkspace(); t.after(ws.cleanup);
-  assert.deepEqual(hook(ws.root, 'stop', { last_assistant_message: '[{"op":"update","object":"cluster","key":"app","instructions":"ordinary chat"}]' }), {});
-  assert.equal(tasks(ws.root).length, 0);
+  assert.deepEqual(hook(ws.root, 'stop', { turn_id: 'ordinary-chat', last_assistant_message: '[{"op":"update","object":"cluster","key":"app","instructions":"ordinary chat"}]' }), {});
+  assert.equal(latest(ws.root).state, 'skip');
   mode(ws.root, 'main'); edit(ws.root); hook(ws.root);
   hook(ws.root, 'stop', { stop_hook_active: true, last_assistant_message: null });
   assert.equal(latest(ws.root).state, 'failed');
   assert.equal(sql(ws.root, 'SELECT semantic_revision FROM workspace_state')[0].semantic_revision, 1);
   hook(ws.root, 'stop', { turn_id: 'next-turn' });
-  assert.equal(tasks(ws.root).length, 1);
+  assert.equal(tasks(ws.root).length, 2);
 });
 
 test('host waits for source completion, forks read-only history, clears its goal and closes the branch', async (t) => {
-  const ws = buildPublishedWorkspace(); t.after(ws.cleanup); edit(ws.root); hook(ws.root);
+  const ws = buildPublishedWorkspace(); t.after(ws.cleanup); mode(ws.root, 'background'); edit(ws.root); hook(ws.root);
   const work = JSON.parse(latest(ws.root).worklist);
   const operations = JSON.stringify(work.reviews.map((r) => (keepOperation(r))));
   const host = fakeHost(operations, { beforeResult: () => {
@@ -157,7 +159,7 @@ test('host waits for source completion, forks read-only history, clears its goal
 });
 
 test('a host without goal deferral leaves work pending; recovery and version conflict cannot overwrite current semantics', async (t) => {
-  const ws = buildPublishedWorkspace(); t.after(ws.cleanup); edit(ws.root); hook(ws.root);
+  const ws = buildPublishedWorkspace(); t.after(ws.cleanup); mode(ws.root, 'background'); edit(ws.root); hook(ws.root);
   const unavailable = fakeHost('[]');
   const request = unavailable.request;
   unavailable.request = async (method, params) => {
@@ -190,7 +192,7 @@ test('a host without goal deferral leaves work pending; recovery and version con
 });
 
 test('interrupted task recovery reuses the original base and timeout retains pending review', async (t) => {
-  const ws = buildPublishedWorkspace(); t.after(ws.cleanup); edit(ws.root); hook(ws.root);
+  const ws = buildPublishedWorkspace(); t.after(ws.cleanup); mode(ws.root, 'background'); edit(ws.root); hook(ws.root);
   const original = JSON.parse(latest(ws.root).worklist).base;
   sql(ws.root, "UPDATE semantic_tasks SET state = 'running'");
   const host = fakeHost('[]');
@@ -218,7 +220,7 @@ test('automatic operations cannot change an unrelated Cluster member outside bas
     { op: 'keep', object: 'cluster', key: 'app' }];
   const applied = runCli(['annotate', '--root', ws.root, '--apply', '--base', original.base, '--input', '-'], { input: JSON.stringify(operations) });
   assert.equal(applied.code, 0, applied.stdout);
-  edit(ws.root); hook(ws.root);
+  mode(ws.root, 'background'); edit(ws.root); hook(ws.root);
   const host = fakeHost(JSON.stringify([{ op: 'update', object: 'file', path: file.path, instructions: 'Out of scope' }]));
   const adapter = new MaintenanceAdapter(ws.root, host); t.after(() => adapter.dispose());
   await adapter.dispatch('session', 'turn');

@@ -114,6 +114,9 @@ ok('legacy SessionStart build entries are absent',
 // Built entry must exist (validate after a build).
 ok('dist/server.mjs built', existsSync(join(root, 'dist', 'server.mjs')), 'run npm run build first');
 ok('dist/cli.mjs built', existsSync(join(root, 'dist', 'cli.mjs')), 'run npm run build first');
+for (const module of ['background', 'agent-runner']) {
+  ok(`dist/semantic/${module}.js built`, existsSync(join(root, 'dist', 'semantic', `${module}.js`)), 'run npm run build first');
+}
 ok('dist/wasm runtime present', existsSync(join(root, 'dist', 'wasm', 'tree-sitter.wasm')));
 ok('dist/wasm python grammar present', existsSync(join(root, 'dist', 'wasm', 'tree-sitter-python.wasm')));
 

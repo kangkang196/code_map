@@ -5,7 +5,8 @@
 // stderr. Malformed events degrade silently (empty decision, exit 0) so a broken event can
 // never crash the agent's turn. Workspace discovery walks ancestors of the event cwd so a
 // session started in a subdirectory behaves like one started at the root; it stops at the
-// first directory that registered Code Map. No transcript internals are read.
+// first directory that registered Code Map. Background runtime adapters may snapshot the
+// explicit source transcript; Hook dispatch never reads unrelated chats.
 
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -29,6 +30,17 @@ const BaseEventSchema = z.object({
 export const StopEventSchema = BaseEventSchema.extend({
   stop_hook_active: z.boolean().optional(),
   last_assistant_message: z.string().nullable().optional(),
+  transcript_path: z.string().refine(isAbsolute).optional(),
+  maintenance_origin: z.boolean().optional(),
+  execution_status: z.enum(['completed', 'failed', 'interrupted', 'limited']).optional(),
+  maintenance_runtime: z.object({
+    kind: z.enum(['codex', 'claude']),
+    model: z.string().min(1).optional(),
+    model_provider: z.string().min(1).optional(),
+    effort: z.string().min(1).optional(),
+    summary: z.string().min(1).optional(),
+    service_tier: z.string().min(1).optional(),
+  }).optional(),
 });
 
 export interface StopEvent extends z.infer<typeof StopEventSchema> {}

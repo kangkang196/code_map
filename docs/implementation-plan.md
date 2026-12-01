@@ -158,7 +158,7 @@ M1 发布包不包含生命周期 Hook。它是能独立使用的最小版本，
 | 语义与接口 | instructions、四种 op、独立 object、已接受基线、原 base、stdin | 初建／手动／Stop 共用写入，旧字段迁移、保留事实和版本、删除与并发 |
 | Stop 与宿主 | 完整工作单、默认不阻塞、统一执行器、隔离适配器 | 完成事件后 fork、只读工具、目标延迟、恢复与结果隔离 |
 
-正常插件只注册 PostToolUse 和 Stop。宿主必须把 MaintenanceAdapter 接到拥有源 thread 的 App Server 连接。没有连接或缺少父目标延迟能力时保留待办，不自动改用主 Agent。显式 main 模式最多一次 block。事件重放、隔离宿主和真实 Agent 结果分别记录；工程测试不替代桌面闭环验收。
+正常插件只注册 PostToolUse 和 Stop。当前默认 main，最多一次 block。显式 background 由一次性 worker 调用独立只读 Agent，不依赖桌面内部 RPC；入口或必要上下文不可用时保留 pending，不自动切换模式。MaintenanceAdapter 保留为可选宿主接口。事件重放、隔离进程与真实 Agent 结果分别记录；工程测试不替代真实模型闭环验收。
 
 ## 7. 验证命令与脚本职责
 
