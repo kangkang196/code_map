@@ -127,32 +127,25 @@ codex plugin add code-map@code-map-dev
 
 **自动读取不限于 Clash。** 任何代理工具只要写入 Windows「设置 → 网络和 Internet → 代理」中的当前用户静态代理并将其启用，均可使用。支持统一地址和 `http=…;https=…` 分项地址。仅监听本地端口、但未启用系统代理时，需要显式设置环境变量。当前不执行 PAC／WPAD 自动配置脚本；复杂 Windows 绕过规则不能全部转换为 `NO_PROXY`，需要时显式指定实际域名或 IP。
 
-例如，在 PowerShell 中为当前终端及其后启动的子进程设置代理。将示例端口 `7890` 替换为自己的 HTTP 代理端口：
+**Codex 桌面端推荐通过 Windows 用户／系统环境变量配置。** 如果已经开启 Windows 静态系统代理，且没有显式代理环境变量，插件会自动读取，通常无需额外配置。
 
-```powershell
-$env:HTTP_PROXY = 'http://127.0.0.1:7890'
-$env:HTTPS_PROXY = 'http://127.0.0.1:7890'
-$env:NO_PROXY = 'localhost,127.0.0.1,::1'
+需要显式指定时，打开 Windows「系统属性 → 高级 → 环境变量」。优先在当前账户的「用户变量」中添加或编辑下列变量；只有需要对所有用户生效时才使用「系统变量」（需要管理员权限）。将示例地址和端口替换为实际 HTTP 代理地址：
+
+| 变量 | 示例值 |
+|---|---|
+| `HTTP_PROXY` | `http://127.0.0.1:7890` |
+| `HTTPS_PROXY` | `http://127.0.0.1:7890` |
+| `NO_PROXY`（可选，保留已有绕过项） | `localhost,127.0.0.1,::1` |
+
+保存后完全退出 Codex（含后台进程），再重新打开，使新的父进程继承环境。若仍未生效，注销并重新登录 Windows。后台 Agent 沿以下进程链取得环境，不会读取任意 PowerShell 窗口的临时变量：
+
+```text
+Windows 用户／系统环境 → 新启动的 Codex → Hook → worker → 独立 Agent
 ```
 
-随后从此终端启动所用运行时。已经运行的 Codex 桌面进程不会获得这些临时变量；如使用桌面快捷方式启动，可在 Windows 用户环境变量中设置同名变量，或用 PowerShell 持久设置：
+PowerShell 的 `$env:HTTP_PROXY = '…'` 只影响当前终端及其后启动的子进程。只有从这个终端直接启动运行时，它才会继承这些临时变量；给另一个 PowerShell 窗口设置变量，不会更新已运行的 Codex 桌面进程。
 
-```powershell
-[Environment]::SetEnvironmentVariable('HTTP_PROXY', 'http://127.0.0.1:7890', 'User')
-[Environment]::SetEnvironmentVariable('HTTPS_PROXY', 'http://127.0.0.1:7890', 'User')
-[Environment]::SetEnvironmentVariable('NO_PROXY', 'localhost,127.0.0.1,::1', 'User')
-```
-
-设置后完全退出并重启 Codex，使其继承新环境；若仍未生效，重新登录 Windows。`HTTPS_PROXY` 的变量名表示目标请求使用 HTTPS；当本地提供的是 HTTP 代理时，地址仍写 `http://`。
-
-取消持久代理时，删除对应用户变量，然后重新启动运行时；当前 PowerShell 中的 `$env:…` 也需另行清除：
-
-```powershell
-[Environment]::SetEnvironmentVariable('HTTP_PROXY', $null, 'User')
-[Environment]::SetEnvironmentVariable('HTTPS_PROXY', $null, 'User')
-[Environment]::SetEnvironmentVariable('NO_PROXY', $null, 'User')
-Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY, Env:NO_PROXY -ErrorAction SilentlyContinue
-```
+`HTTPS_PROXY` 的变量名表示目标请求使用 HTTPS；当本地提供的是 HTTP 代理时，地址仍写 `http://`。取消显式代理时，在同一用户／系统环境变量界面删除自己设置的变量，再完整重启 Codex；若仍有 `ALL_PROXY` 等显式代理变量，仍会优先采用环境配置。
 
 ## 文档
 
