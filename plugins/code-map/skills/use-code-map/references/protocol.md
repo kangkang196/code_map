@@ -211,27 +211,62 @@ Omitted objects retain their baselines. Empty arrays do not advance semantic rev
 Identical normalized arrays with the same original base replay successfully without another
 write; other stale submissions return `VERSION_CONFLICT` and roll back the entire array.
 
-## Stop and the host adapter
+## Stop maintenance
 
-Stop performs bounded local sync and registers a full worklist with `reviews`
-(`kind` plus Cluster `key`, file `path`, or node `path`/`name`/optional position),
-`unassigned_files`, empty `candidates`, session, turn, worklist ID and original base.
-Default Stop returns `{}`. Without an owning host connection, tasks remain pending and can
-be maintained manually; the next normal Stop can supersede pending work without a new edit.
+Stop validates enablement and origin, performs bounded sync, and registers full `reviews`,
+`unassigned_files`, empty `candidates`, source session/turn, worklist ID and original base.
+A new cycle with no work is stored as `skip` in `semantic_tasks`, without changing baselines
+or semantic revision. Invalid events and recursive maintenance calls create no cycle.
 
-The owning host attaches `MaintenanceAdapter` to its existing App Server transport. It
-handles source `turn/completed`, validates source session identity, forks ephemeral read-only
-history through `lastTurnId`, clears the branch goal, starts a tool-capable turn, receives its
-final JSON and closes the branch. Hooks are disabled in the branch. The host must disable
-write-capable plugins. An active parent goal additionally requires host-side atomic deferral;
-without it, the task stays pending. This is an integration interface, not a claim that the
-stock desktop has installed that adapter. Real desktop acceptance remains required.
+Current default is `main`; `.codemap/state.json` may explicitly select `background`.
+There is no automatic mode or provider fallback.
 
-An explicit `maintenance_mode: "main"` in `.codemap/state.json` permits one blocking Stop.
-That Agent returns only an operation array. Only the bound continuation's nullable
-`last_assistant_message` is parsed; ordinary chat is not a patch. Both routes use the same
-executor and CLI. Invalid, missing, oversized or conflicting results leave baseline work.
-Actual failed/limited tasks do not automatically repeat at the same version pair.
+```text
+main: Stop -> awaiting_result -> main Agent continuation -> bound active Stop -> apply
+background: Stop -> pending -> detached worker -> running -> independent Agent -> apply
+```
+
+Main results require the original session/turn, `route=main`, `awaiting_result`, and
+`stop_hook_active=true`. Config changes do not alter an existing task route. Ordinary chat
+is never consumed as a patch. A new turn releases an abandoned main task as failed.
+Optional `execution_status=failed|interrupted|limited` records failure without consuming JSON.
+
+Background snapshots only source task messages/instructions and non-secret effective model
+parameters. Codex identifies the source from `CODEX_THREAD_ID` or explicit
+`maintenance_runtime.kind=codex`, with `transcript_path` or its matching session log.
+Claude requires `maintenance_runtime.kind=claude`, `transcript_path`, and effective `model`
+and `effort`. Missing source/runtime capability leaves `pending` with a reason.
+Snapshots/results live under `.codemap/maintenance/<worklist_id>/`; auth remains in the
+original runtime. The worker starts one independent process, disables hooks, write-capable
+plugins/MCP and delegation, then exits. Codex uses a read-only sandbox; Claude exposes only
+Read/Grep/Glob. The source chat is not resumed or appended. Runtime transcript adapters are
+version-sensitive; unsupported formats stay pending rather than guessing context.
+
+Only a successful provider final-result envelope is submitted, bound to an independent
+session ID. Logs and progress are not parsed as operation arrays. Both routes use the same
+leased writer as `annotate`; task outcome and patch commit in one transaction.
+Existing patch idempotency records support recovery. Repeated identical completion is
+harmless; terminal tasks reject new payloads. Orphaned workers release their active slot
+with diagnostics; live workers are not restarted by later Stops.
+
+| Verified outcome | Task state |
+|---|---|
+| No work before execution, no patch needed | `skip` |
+| Nonempty accepted operations, no remaining work | `complete` |
+| Nonempty accepted operations, remaining work | `partial` |
+| Legal `[]`, remaining work | `deferred` |
+| Legal `[]`, valid base and no work | `skip` |
+| Agent entry/context unavailable before execution | `pending` with reason |
+| Invalid result, runtime failure, limit, stale base, replaced task | `failed`, `limited`, `conflict`, `superseded` |
+
+Errors and validity checks take priority over remaining counts. `maintenance.task_state`
+and `doctor.last_cycle` expose the cycle outcome separately from current counts. Skip,
+partial and deferred are not execution failures. Old complete/skip cannot hide new work;
+partial/deferred may retry in later turns. One source turn gets at most one dispatch,
+including after a revision change. Actual failed/limited/conflict tasks retain version guards.
+
+`MaintenanceAdapter` remains an optional compatibility interface for an owning host;
+normal worker execution does not require a desktop App Server connection.
 
 ## Upgrade existing indexes
 

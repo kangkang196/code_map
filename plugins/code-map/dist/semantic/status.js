@@ -7,10 +7,18 @@ export function maintenanceStatus(db) {
       AND NOT EXISTS (SELECT 1 FROM semantics s WHERE s.node_id = n.node_id)
   ) SELECT COUNT(*) AS n FROM selected WHERE instructions IS NULL OR instructions = '' OR review_status IS NULL OR review_status <> 'reviewed'`).n;
     const pending = db.get(`SELECT COUNT(*) AS n FROM files f LEFT JOIN clusters c ON c.cluster_id = f.cluster_id WHERE f.cluster_id IS NULL OR c.cluster_type = 'pending'`).n;
-    const task = db.get('SELECT state FROM semantic_tasks ORDER BY updated_at DESC LIMIT 1');
+    const task = db.get('SELECT state FROM semantic_tasks ORDER BY updated_at DESC, rowid DESC LIMIT 1');
     return { open_items: reviews, pending_files: pending, needs_review: reviews,
-        automatic: !task ? 'not_verified' : ['complete', 'running', 'awaiting_result'].includes(task.state) ? 'active' : 'degraded' };
+        task_state: task?.state ?? null,
+        automatic: !task ? 'not_verified' : ['complete', 'skip', 'partial', 'deferred', 'running', 'awaiting_result'].includes(task.state) ? 'active' : 'degraded' };
+}
+/** Diagnostics reuse meta; task states stay in the existing text column. */
+export function recordTask(db, id, state, reason) {
+    db.run('UPDATE semantic_tasks SET state = ?, updated_at = ? WHERE worklist_id = ?', state, Date.now(), id);
+    db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', `task_reason:${id}`, reason ?? '');
 }
 export function lastCycleSummary(db) {
-    return db.get('SELECT worklist_id, session_id, turn_id, state, route, updated_at FROM semantic_tasks ORDER BY updated_at DESC LIMIT 1') ?? null;
+    return db.get(`SELECT worklist_id, session_id, turn_id, state, route, updated_at,
+    (SELECT value FROM meta WHERE key = 'task_reason:' || worklist_id) AS reason
+    FROM semantic_tasks ORDER BY updated_at DESC, rowid DESC LIMIT 1`) ?? null;
 }

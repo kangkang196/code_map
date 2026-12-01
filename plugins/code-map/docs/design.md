@@ -430,22 +430,24 @@ Python 适配器从语法树建立模块和函数作用域，绑定具名函数�
 
 状态为 reviewed、needs_review、missing、not_selected。初建为所有对象建立结构基线，但普通对象不因此获得语义。仅成功更新、keep 或对应结构操作推进相关基线；纯分类不确认关联旧语义。删除后的旧成员信息保留在上级已接受基线中，直到上级被复核。
 
-## 12. Stop、执行器与宿主
+## 12. Stop、执行器与运行时
 
 ```text
-Stop → 有时限的本地 sync → 完整工作单登记 → 主回合结束
-    → 宿主收到 turn/completed → 只读 ephemeral fork → Agent JSON
-    → 统一执行器 → annotate --apply --base 原基线 --input - → SQLite
-显式主 Agent 降级 → 一次 block → 绑定的 last_assistant_message ──┘
+Stop → 有界 sync → 真实待办判定
+    ├─ 无待办 → skip
+    ├─ main → awaiting_result → 主 Agent 只读续跑 → 绑定的 Stop 接收
+    └─ background → pending → 一次性 worker → running → 独立只读 Agent
+                                      ↓
+                         原任务绑定 → 共用租约写入器 → 任务状态
 ```
 
-正常 Stop 不阻塞主回合。工作单包含 reviews、unassigned_files 与空 candidates，按会话、回合和版本对幂等登记，不按 20 项拆分。同步或登记失败时保留旧基线。没有宿主适配器时保留 pending；后续 Stop 可基于同一已接受基线重新登记，无需新代码变化。
+保持当前默认 `main`；`maintenance_mode` 可显式选择 `background`，不自动切换模式。main 最多 block 一次，原会话、回合、route 与活动标记共同绑定最终消息。background 在 Hook 返回后独立接收结果，不从主聊天取结果，不向主聊天追加维护过程。工作单完整保存 reviews、unassigned_files、空 candidates 及原 base，同一源回合最多派发一次。
 
-`MaintenanceAdapter` 接入宿主已有 App Server 连接，核对源 thread 的 sessionId 与工作单会话，用源回合 lastTurnId 创建 ephemeral、excludeTurns 的只读 fork。分支禁用 Hook，并由宿主禁用可写插件。活动父目标需要宿主提供原子延迟续跑；缺少能力时保持待办。分支可读源码和 Skill，返回操作数组，由执行器绑定原工作单并调用同一个 CLI。执行期不持事实租约。新提示和结果不写回主聊天。
+后台只增加 worker 和小型 Codex／Claude CLI 适配。源上下文及实际模型、provider、推理参数在派发时固定；缺少上下文或必要参数时保持 pending。认证由原运行时管理。Codex 使用只读沙箱，Claude 仅开放读取工具；两者禁用 Hook、MCP 及可写插件。worker 在 `.codemap` 中保存派生记录，复用语义写入器。旧 MaintenanceAdapter 是可选宿主接口，不再是后台入口的必要条件。
 
-宿主接入与真实桌面验收是独立门槛。当前模块不能通过普通插件 Hook 获得宿主调度连接；不能把事件重放成功写成桌面已启用。详见 [维护验收记录](index-maintenance-acceptance.md)。
+Agent 只维护工作单。仅在整个工作单与源任务完全无关时，才可据此整体跳过；有关项需读源码核实，无法核实项保留待审。不得因本轮无源码修改或存在无关项而跳过全部相关项。两种模式使用同一 prompt、操作协议与作用域规则。
 
-只有显式设置 maintenance_mode=main 才允许一次 Stop block。维护 Agent 不编辑源码、不直接写索引、不派发任务，只返回 JSON。Stop 仅接收已登记、同会话及同回合的续跑结果；普通聊天 JSON 不进入写入器。无效、缺失、超限和冲突结果保留待办；实际失败的相同版本任务不自动重跑。
+补丁写入与任务终态在同一事务提交。合法非空操作清空待办才是 complete；仍有待办为 partial；合法空数组仍有待办为 deferred；无待办且没有本任务更新为 skip。异常与有效性校验优先。历史 complete、skip 不阻止后续真实待办；partial、deferred 后续回合可继续；失败、超限、冲突保留原版本保护。孤立 worker 的恢复核对任务及既有幂等提交记录，不凭版本增加判断完成。详见[协议](../skills/use-code-map/references/protocol.md)及[验收记录](index-maintenance-acceptance.md)。
 
 补丁使用 `op: create|update|delete|keep` 和 `object: cluster|file|node`。Cluster 用唯一 key，文件用相对 path，节点用 path + name；名称有歧义时附声明位置。引用先解析为内部 UUID，再检查重复、所有权和任务范围。三类说明统一为 instructions。Cluster create 要求说明和最终成员，delete 要求最终无成员。文件／节点 create 选择重要对象并提交说明，delete 取消选择和说明，保留事实及文件归属；文件降级不自动取消其重点节点。update 修改指定字段；普通文件可以只改归属。keep 不带变更字段，只确认已有说明。每对象最多一条操作。
 
@@ -521,4 +523,4 @@ Hook 使用 `./hooks/hooks.json`。Windows 在 Node 中读取 `PLUGIN_ROOT` 并�
 
 ### 16.3 增量维护
 
-订单接口增加地址校验。默认查询自动同步事实，返回新位置和 needs_review 的旧职责。Stop 比较已接受基线与当前事实，登记 Cluster、重要文件和节点的完整工作单。宿主可在主回合完成后派发只读分支；分支返回 node 更新、keep 或文件归类操作。执行器携带原 base 统一提交。期间若源码或语义版本变化，旧结果被拒绝；省略项仍待复核。
+订单接口增加地址校验。默认查询自动同步事实，返回新位置和 needs_review 的旧职责。Stop 比较已接受基线与当前事实，登记 Cluster、重要文件和节点的完整工作单。main 在原会话续跑；显式 background 由 worker 启动独立只读 Agent。Agent 返回 node 更新、keep 或文件归类操作。执行器携带原 base 调用共用写入器。期间若源码或语义版本变化，旧结果被拒绝；省略项仍待复核。

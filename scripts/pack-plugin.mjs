@@ -38,7 +38,7 @@ function assertWithinRoot(path) {
   if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) throw new Error(`package path is outside the project: ${path}`);
 }
 
-for (const entry of ['dist/cli.mjs', 'dist/hook-post-tool-use.mjs', 'dist/hook-stop.mjs', 'dist/wasm/tree-sitter.wasm', 'dist/wasm/tree-sitter-python.wasm']) {
+for (const entry of ['dist/cli.mjs', 'dist/hook-post-tool-use.mjs', 'dist/hook-stop.mjs', 'dist/semantic/background.js', 'dist/semantic/agent-runner.js', 'dist/wasm/tree-sitter.wasm', 'dist/wasm/tree-sitter-python.wasm']) {
   if (!existsSync(join(root, entry))) throw new Error(`${entry} missing; run npm run build first`);
 }
 if (!existsSync(join(root, 'hooks', 'hooks.json'))) throw new Error('hooks/hooks.json missing');

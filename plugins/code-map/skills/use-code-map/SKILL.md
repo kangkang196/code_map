@@ -59,7 +59,11 @@ Use the original `base` from a query or prepare. Never replace an old base with 
 while reusing an old result. Read [the protocol](references/protocol.md) for operations,
 bootstrap JSON, scope and validation details.
 
-Default Stop registers work without blocking. When an explicitly enabled main-Agent
-fallback requests maintenance, read the supplied worklist and return only its JSON operation
+Current default is main; explicit background dispatches an independent worker without blocking.
+When main requests maintenance, read the supplied worklist and return only its JSON operation
 array. Do not apply it, synchronize, edit source, delegate, or claim success. The next bound
 Stop passes the result to the executor. An isolated maintenance Agent follows the same rules.
+Use source context only to judge relevance. Whole-list skipping on relevance grounds requires
+the entire list to be unrelated. Verify relevant items even if this turn changed no files;
+omit only unverified items. `[]` means no operations, not completion. The executor records
+skip/complete/partial/deferred from the accepted patch and real remaining work.
