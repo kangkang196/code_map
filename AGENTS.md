@@ -25,6 +25,7 @@ Stop → 完整工作单 → main 单次续跑 / background 一次性 worker →
 - 后台 Agent 只读业务仓库，只返回操作数组；worker 受控更新 `.codemap/`。禁用递归 Hook、写入插件和委派；认证由原运行时管理，源上下文快照不得包含认证配置。恢复核对原任务及既有幂等记录，不凭进程退出码或版本增加判定完成。
 - 运行时从项目外的绝对 PATH 目录解析，不依赖 cwd 的可执行文件搜索。Codex 维护进程使用 `--ignore-rules` 并逐项禁用已启用 MCP；空 TOML 表会合并继承配置，不能视为清空。能力校验失败时保留 pending，不放宽权限。
 - 代理仅在独立 Agent 启动层处理。显式 HTTP_PROXY／HTTPS_PROXY／ALL_PROXY 整组优先；没有显式配置时才读取 Windows 当前用户静态代理。保持 NO_PROXY 优先，不修改用户环境、系统设置或认证，不记录代理凭据。新增配置行为须同步 README 和边界测试。
+- 面向桌面用户优先说明 Windows 用户／系统环境变量及完整重启要求。临时 `$env:…` 只作用于从同一终端启动的子进程，不能描述为会更新已运行的 Codex 或其后台 Agent。
 - v5 语义统一为 `instructions`。操作使用 `op: create|update|delete|keep` 和 `object: cluster|file|node`；Cluster 用 key，文件用 path，节点用 path + name；同名用限定名或声明位置消歧。旧索引事务迁移，不要求重建。
 
 ## 验证与打包
