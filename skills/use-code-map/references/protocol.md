@@ -232,8 +232,13 @@ is never consumed as a patch. A new turn releases an abandoned main task as fail
 Optional `execution_status=failed|interrupted|limited` records failure without consuming JSON.
 
 Background snapshots only source task messages/instructions and non-secret effective model
-parameters. Codex identifies the source from `CODEX_THREAD_ID` or explicit
-`maintenance_runtime.kind=codex`, with `transcript_path` or its matching session log.
+parameters. Standard Codex Stop events use `transcript_path`; a null or absent path
+looks up only the event's `session_id` under `CODEX_HOME` (default `~/.codex`). The
+transcript's `session_meta.id` must match that session and contain the exact `turn_id`.
+This identifies Codex without `CODEX_THREAD_ID` or a custom runtime field. Explicit
+`maintenance_runtime.kind=codex` remains supported with the same identity checks.
+The model comes from `maintenance_runtime.model`, then standard Stop `model`, then
+the bound turn's model; effective provider and effort remain required.
 Claude requires `maintenance_runtime.kind=claude`, `transcript_path`, and effective `model`
 and `effort`. Missing source/runtime capability leaves `pending` with a reason.
 Snapshots/results live under `.codemap/maintenance/<worklist_id>/`; auth remains in the

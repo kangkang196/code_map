@@ -109,7 +109,7 @@ codex plugin add code-map@code-map-dev
 | `main`（未设置时的默认值） | 主 Agent 在原会话最多续跑一次；使用原会话的模型、认证与网络配置 |
 | `background` | Hook 启动独立 worker 后结束；源运行时的 `codex` 或 `claude` 命令须在 PATH 中可用，且已按该运行时要求完成认证 |
 
-后台还需要源宿主提供会话、回合及可读取的上下文。Codex 可使用 `CODEX_THREAD_ID` 对应日志或显式的 `transcript_path`；其他集成须传入 `maintenance_runtime`，详见[协议](skills/use-code-map/references/protocol.md#stop-maintenance)。缺少必要能力时保留 `pending` 及原因，不自动切换模式。通过 `node "<插件路径>/dist/cli.mjs" doctor --root "<项目路径>"` 查看当前待办、任务状态及原因。
+后台还需要源宿主提供会话、回合及可读取的上下文。Codex 使用标准 Stop 的 `transcript_path`；路径为空或未提供时，在 `CODEX_HOME`（默认 `~/.codex`）中按事件的 `session_id` 查找日志。插件校验日志的会话 ID 和指定回合后识别 Codex，不依赖 Hook 环境中的 `CODEX_THREAD_ID`。其他集成须传入 `maintenance_runtime`，详见[协议](skills/use-code-map/references/protocol.md#stop-maintenance)。缺少必要能力时保留 `pending` 及原因，不自动切换模式。通过 `node "<插件路径>/dist/cli.mjs" doctor --root "<项目路径>"` 查看当前待办、任务状态及原因。
 
 后台运行时须安装在被索引项目之外，并通过绝对 PATH 目录发现；Windows 使用原生 `codex.exe`／`claude.exe`，不执行项目中的同名程序或 `.cmd` 启动脚本。Codex CLI 还须支持 `--ignore-rules`，维护进程忽略可放宽沙箱的执行规则，并尽力逐项禁用继承的 MCP。MCP 清单读取失败、格式不兼容或部分名称无法安全覆盖时仍启动 Agent，不因此保留 `pending`；提示词要求其只做阅读分析，不使用任何写入操作。
 
@@ -180,6 +180,6 @@ background：Stop → 登记并启动 worker → Hook 结束
 
 无待办记录 `skip`，不调用 Agent。合法非空操作应用后，按真实剩余待办记录 `complete` 或 `partial`；合法 `[]` 且仍有待办记录 `deferred`。`partial`、`deferred` 可在后续回合继续，同回合只派发一次。失败、超限和冲突保留版本保护。任务状态与当前待办数量分别展示。
 
-后台 worker 复用源运行时的认证和配置，固定源回合的上下文快照及模型参数。Codex 从 Hook 的 `transcript_path`（或当前 `CODEX_THREAD_ID` 对应日志）读取指定回合；其他宿主须提供 `maintenance_runtime.kind` 和绝对 `transcript_path`。Claude 还须提供实际生效的 `model` 和 `effort`，以免丢失临时覆盖。快照与结果仅存入 `.codemap/maintenance/<工作单 ID>/`；认证信息不复制。缺少必要上下文或配置时保留 `pending`。
+后台 worker 复用源运行时的认证和配置，固定源回合的上下文快照及模型参数。Codex 从 Hook 的 `transcript_path`（或事件 `session_id` 对应日志）读取指定回合；模型按显式 `maintenance_runtime.model`、标准 Stop 的 `model`、该回合日志的顺序取值，provider 与 effort 仍须可核对。其他宿主须提供 `maintenance_runtime.kind` 和绝对 `transcript_path`。Claude 还须提供实际生效的 `model` 和 `effort`，以免丢失临时覆盖。快照与结果仅存入 `.codemap/maintenance/<工作单 ID>/`；认证信息不复制。缺少必要上下文或配置时保留 `pending`。
 
 Codex 使用只读沙箱，禁用 Hook、插件和多 Agent，并尽力禁用 MCP；Claude 仅开放 Read/Grep/Glob，禁用 Hook 与 MCP。原生工具保留现有权限限制；仍可用的 MCP 由提示词约束其只读使用，不视为已被沙箱强制隔离。worker 使用受控写入器更新索引。旧 `MaintenanceAdapter` 仍为可选宿主接口，正常后台执行不依赖桌面内部 RPC。

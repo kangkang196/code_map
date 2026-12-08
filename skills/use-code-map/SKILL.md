@@ -1,6 +1,6 @@
 ---
 name: use-code-map
-description: Query a published Code Map index for source-backed code navigation, or maintain its semantic descriptions, importance and Cluster membership.
+description: Use when you need to understand project code structure, locate implementations or symbol definitions, explain file, class or function roles, inspect callers, callees, references, dependencies or inheritance, trace static call chains, or assess change impact. Supports code exploration, debugging, refactoring and review with source locations and relationship evidence. Also use to update stored code descriptions, mark important files or symbols, or group files by responsibility.
 ---
 
 # Use Code Map
