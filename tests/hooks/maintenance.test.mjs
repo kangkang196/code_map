@@ -206,6 +206,7 @@ test('background maintenance continues with best-effort MCP isolation', async (t
       const fake = join(bin, 'fake.mjs');
       writeFileSync(fake, `import {basename} from 'node:path'; import {writeFileSync} from 'node:fs';
     if (/^codex(?:\\.exe)?$/i.test(basename(process.execPath))) {
+     if (process.env.CODEX_WINDOWS_REGISTERED_CORE) process.exit(11);
      if (basename(process.argv[1] ?? '') === 'mcp') {
       if (process.env.CODEMAP_TEST_MCP === 'unavailable') process.exit(2);
       if (process.env.CODEMAP_TEST_MCP === 'invalid') { console.log('not JSON'); process.exit(0); }
@@ -225,7 +226,7 @@ test('background maintenance continues with best-effort MCP isolation', async (t
     }`);
       const before = readFileSync(join(ws.root, 'orders/service.py'), 'utf8');
       const env = { CODEMAP_TEST_MCP: scenario, PATH: `${bin}${delimiter}${process.env.PATH}`, NODE_OPTIONS: `--import=${pathToFileURL(fake).href}`,
-        CODEX_HOME: sourceHome, CODEX_THREAD_ID: scenario === 'disabled' ? '' : 'different-session' };
+        CODEX_HOME: sourceHome, CODEX_THREAD_ID: scenario === 'disabled' ? '' : 'different-session', CODEX_WINDOWS_REGISTERED_CORE: '1' };
       const transcriptPath = scenario === 'unavailable' ? null : scenario === 'invalid' ? undefined : sourcePath;
       assert.deepEqual(hook(ws.root, { hook_event_name: 'Stop', session_id: sessionId, model: 'source-model', transcript_path: transcriptPath }, env), {});
       assert.notEqual(latest(ws.root).state, 'complete');

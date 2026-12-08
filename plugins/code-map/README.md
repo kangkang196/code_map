@@ -113,6 +113,8 @@ codex plugin add code-map@code-map-dev
 
 后台运行时须安装在被索引项目之外，并通过绝对 PATH 目录发现；Windows 使用原生 `codex.exe`／`claude.exe`，不执行项目中的同名程序或 `.cmd` 启动脚本。Codex CLI 还须支持 `--ignore-rules`，维护进程忽略可放宽沙箱的执行规则，并尽力逐项禁用继承的 MCP。MCP 清单读取失败、格式不兼容或部分名称无法安全覆盖时仍启动 Agent，不因此保留 `pending`；提示词要求其只做阅读分析，不使用任何写入操作。
 
+独立 Agent 继承认证、代理和运行时配置，只从子进程环境副本中移除对应运行时的启动标记：Codex 移除 `CODEX_THREAD_ID` 与桌面专用的 `CODEX_WINDOWS_REGISTERED_CORE`；Claude 移除用于检测嵌套会话的 `CLAUDECODE`。变量名按大小写不敏感匹配，不修改父进程或 Windows 用户／系统环境变量。Codex 继续使用只读沙箱，不要求与桌面端 CLI 版本一致，也不新增版本门槛或重试机制。
+
 ### 后台 Agent 的代理
 
 后台进程按以下顺序取得代理配置：

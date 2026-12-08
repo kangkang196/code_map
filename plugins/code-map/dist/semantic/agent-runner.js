@@ -153,6 +153,16 @@ export function agentExecutable(name, root, environment) {
     }
     throw new AgentError('pending', 'Agent executable unavailable outside the workspace');
 }
+/** A standalone Agent must not inherit its provider's parent-session or desktop launch identity. */
+export function agentEnvironment(kind, inherited) {
+    const environment = { ...inherited, CODE_MAP_MAINTENANCE: '1' };
+    const excluded = kind === 'codex' ? ['CODEX_THREAD_ID', 'CODEX_WINDOWS_REGISTERED_CORE'] : ['CLAUDECODE'];
+    for (const key of Object.keys(environment)) {
+        if (excluded.includes(key.toUpperCase()))
+            delete environment[key];
+    }
+    return environment;
+}
 /** Best-effort inventory: MCP availability must not gate read-only maintenance. */
 export async function codexMcpServers(command, root, environment) {
     try {
@@ -199,9 +209,7 @@ export function parseAgentResult(source, output, finalText) {
 export async function runAgent(root, source, prompt, timeoutMs = 120_000, onStart = () => { }, finalPath) {
     if (source.kind === 'codex' && finalPath)
         writeFileSync(finalPath, '', 'utf8');
-    const environment = await proxyEnvironment({ ...process.env, CODE_MAP_MAINTENANCE: '1' });
-    delete environment.CODEX_THREAD_ID;
-    delete environment.CLAUDECODE;
+    const environment = await proxyEnvironment(agentEnvironment(source.kind, process.env));
     const command = agentExecutable(source.kind, root, environment);
     const servers = source.kind === 'codex' ? await codexMcpServers(command, root, environment) : [];
     const spec = agentCommand(source, finalPath, servers);
