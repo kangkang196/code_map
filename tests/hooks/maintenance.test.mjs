@@ -17,7 +17,7 @@ import { AgentError, agentCommand, captureSource, parseAgentResult } from '../..
 
 function sql(root, statement, ...args) {
   const db = new DatabaseSync(join(root, '.codemap/index.sqlite'));
-  try { return db.prepare(statement).all(...args); } finally { db.close(); }
+  try { db.exec('PRAGMA busy_timeout = 5000'); return db.prepare(statement).all(...args); } finally { db.close(); }
 }
 const tasks = (root) => sql(root, 'SELECT * FROM semantic_tasks ORDER BY rowid');
 const latest = (root) => tasks(root).at(-1);
@@ -188,13 +188,16 @@ test('background maintenance continues with best-effort MCP isolation', async (t
     await t.test(scenario, async (t) => {
       const ws = buildPublishedWorkspace(); t.after(ws.cleanup); edit(ws.root);
       const path = join(ws.root, '.codemap/state.json'); writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path)), maintenance_mode: 'background' }));
-      const sourcePath = join(ws.root, '.codemap/source.jsonl');
+      const sessionId = '12345678-1234-1234-1234-123456789abc';
+      const sourceHome = join(ws.root, '.codemap/source-home');
+      const sessions = join(sourceHome, 'sessions'); mkdirSync(sessions, { recursive: true });
+      const sourcePath = join(sessions, `rollout-test-${sessionId}.jsonl`);
       const sourceText = [
-        { type: 'session_meta', payload: { id: 'source', model_provider: 'source-provider' } },
+        { type: 'session_meta', payload: { id: sessionId, model_provider: 'source-provider' } },
         { type: 'turn_context', payload: { turn_id: 'turn', model: 'source-model', effort: 'high', summary: 'none', service_tier: 'priority' } },
         { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ text: 'Review the modified order service.' }] } },
       ].map(JSON.stringify).join('\n'); writeFileSync(sourcePath, sourceText);
-      const source = captureSource({ session_id: 'source', turn_id: 'turn', transcript_path: sourcePath, maintenance_runtime: { kind: 'codex' } });
+      const source = captureSource({ session_id: sessionId, turn_id: 'turn', transcript_path: sourcePath });
       assert.equal(source.model, 'source-model'); assert.equal(source.effort, 'high');
       assert.equal(source.summary, 'none'); assert.equal(source.service_tier, 'priority');
       const bin = mkdtempSync(join(tmpdir(), 'codemap-agent-bin-')); t.after(() => rmSync(bin, { recursive: true, force: true }));
@@ -221,8 +224,10 @@ test('background maintenance continues with best-effort MCP isolation', async (t
      process.exit(0);
     }`);
       const before = readFileSync(join(ws.root, 'orders/service.py'), 'utf8');
-      const env = { CODEMAP_TEST_MCP: scenario, PATH: `${bin}${delimiter}${process.env.PATH}`, NODE_OPTIONS: `--import=${pathToFileURL(fake).href}` };
-      assert.deepEqual(hook(ws.root, { transcript_path: sourcePath, maintenance_runtime: { kind: 'codex' } }, env), {});
+      const env = { CODEMAP_TEST_MCP: scenario, PATH: `${bin}${delimiter}${process.env.PATH}`, NODE_OPTIONS: `--import=${pathToFileURL(fake).href}`,
+        CODEX_HOME: sourceHome, CODEX_THREAD_ID: scenario === 'disabled' ? '' : 'different-session' };
+      const transcriptPath = scenario === 'unavailable' ? null : scenario === 'invalid' ? undefined : sourcePath;
+      assert.deepEqual(hook(ws.root, { hook_event_name: 'Stop', session_id: sessionId, model: 'source-model', transcript_path: transcriptPath }, env), {});
       assert.notEqual(latest(ws.root).state, 'complete');
       for (let i = 0; i < 60 && !['complete', 'failed', 'limited'].includes(latest(ws.root).state); i++) await delay(100);
       assert.equal(latest(ws.root).state, 'complete', JSON.stringify(sql(ws.root, "SELECT value FROM meta WHERE key LIKE 'task_reason:%'"))); assert.equal(latest(ws.root).branch_id, 'independent');

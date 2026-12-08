@@ -28,9 +28,11 @@ const BaseEventSchema = z.object({
 });
 
 export const StopEventSchema = BaseEventSchema.extend({
+  hook_event_name: z.string().optional(),
+  model: z.string().min(1).optional(),
   stop_hook_active: z.boolean().optional(),
   last_assistant_message: z.string().nullable().optional(),
-  transcript_path: z.string().refine(isAbsolute).optional(),
+  transcript_path: z.string().refine(isAbsolute).nullable().optional(),
   maintenance_origin: z.boolean().optional(),
   execution_status: z.enum(['completed', 'failed', 'interrupted', 'limited']).optional(),
   maintenance_runtime: z.object({

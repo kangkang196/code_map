@@ -24,29 +24,42 @@ const textContent = (value) => typeof value === 'string' ? value : Array.isArray
     ? value.flatMap((v) => { const p = z.object({ text: z.string() }).safeParse(v); return p.success ? [p.data.text] : []; }).join('\n') : '';
 /** Freeze source task text and effective model parameters before detaching. Never copy auth. */
 export function captureSource(event) {
-    const kind = event.maintenance_runtime?.kind ?? (process.env.CODEX_THREAD_ID === event.session_id ? 'codex' : undefined);
-    if (!kind || !event.turn_id)
-        throw new AgentError('pending', 'source runtime/context unavailable');
+    if (!event.turn_id)
+        throw new AgentError('pending', 'source turn unavailable');
     let transcript = event.transcript_path;
-    if (!transcript && kind === 'codex' && /^[0-9a-f-]{36}$/i.test(event.session_id)) {
+    if (!transcript && event.maintenance_runtime?.kind !== 'claude' && /^[0-9a-f-]{36}$/i.test(event.session_id)) {
         const home = process.env.CODEX_HOME ?? join(homedir(), '.codex');
         transcript = globSync(`sessions/**/rollout-*-${event.session_id}.jsonl`, { cwd: home }).map((p) => join(home, p))[0];
     }
-    if (!transcript || statSync(transcript).size > 16 * 1024 * 1024)
-        throw new AgentError('pending', 'source transcript unavailable or exceeds snapshot limit');
-    const rows = readFileSync(transcript, 'utf8').split(/\r?\n/).filter(Boolean).map((line) => rowSchema.parse(JSON.parse(line)));
+    let rows;
+    try {
+        if (!transcript || statSync(transcript).size > 16 * 1024 * 1024)
+            throw new AgentError('pending', 'source transcript unavailable or exceeds snapshot limit');
+        rows = readFileSync(transcript, 'utf8').split(/\r?\n/).filter(Boolean).map((line) => rowSchema.parse(JSON.parse(line)));
+    }
+    catch (err) {
+        if (err instanceof AgentError)
+            throw err;
+        throw new AgentError('pending', 'source transcript unreadable or invalid');
+    }
+    const meta = rows.find((r) => r.type === 'session_meta')?.payload;
+    // Standard Codex Stop events need no custom field or tool-only environment variable.
+    // The transcript's session identity and exact turn are still checked before capture.
+    const kind = event.maintenance_runtime?.kind ?? (meta ? 'codex' : undefined);
+    if (!kind)
+        throw new AgentError('pending', 'source runtime unavailable from transcript');
     const context = [];
-    let model = event.maintenance_runtime?.model;
+    let model = event.maintenance_runtime?.model ?? event.model;
     let provider = event.maintenance_runtime?.model_provider;
     let effort = event.maintenance_runtime?.effort;
     let summary = event.maintenance_runtime?.summary;
     let serviceTier = event.maintenance_runtime?.service_tier;
     if (kind === 'codex') {
-        const meta = rows.find((r) => r.type === 'session_meta')?.payload;
         if (meta?.id !== event.session_id)
             throw new AgentError('pending', 'source session mismatch');
         provider ??= typeof meta.model_provider === 'string' ? meta.model_provider : undefined;
         let inTurn = false;
+        let foundTurn = false;
         for (const row of rows) {
             const p = row.payload;
             if (row.type === 'turn_context') {
@@ -55,6 +68,7 @@ export function captureSource(event) {
                 inTurn = p?.turn_id === event.turn_id;
                 if (!inTurn)
                     continue;
+                foundTurn = true;
                 model ??= typeof p?.model === 'string' ? p.model : undefined;
                 effort ??= typeof p?.effort === 'string' ? p.effort : undefined;
                 summary ??= typeof p?.summary === 'string' ? p.summary : undefined;
@@ -71,6 +85,8 @@ export function captureSource(event) {
                     context.push(`${p.role}: ${text}`);
             }
         }
+        if (!foundTurn)
+            throw new AgentError('pending', 'source turn unavailable');
         if (!provider || !effort)
             throw new AgentError('pending', 'effective source provider/reasoning parameters unavailable');
     }
@@ -90,6 +106,10 @@ export function captureSource(event) {
         if (!event.maintenance_runtime?.model || !event.maintenance_runtime.effort)
             throw new AgentError('pending', 'Claude effective model/effort must be supplied by the source runtime');
     }
+    if (!model)
+        throw new AgentError('pending', 'effective source model unavailable');
+    if (!context.length)
+        throw new AgentError('pending', 'source turn context unavailable');
     if (Buffer.byteLength(context.join('\n'), 'utf8') > 2 * 1024 * 1024)
         throw new AgentError('pending', 'source context exceeds snapshot limit');
     return SourceSchema.parse({ kind, session_id: event.session_id, turn_id: event.turn_id, model, model_provider: provider, effort, summary, service_tier: serviceTier, context });
