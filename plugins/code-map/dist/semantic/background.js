@@ -35,7 +35,7 @@ function owner(db, id) {
 export function recoverBackground(root, db) {
     for (const task of db.all("SELECT worklist_id, updated_at FROM semantic_tasks WHERE route = 'background' AND state = 'running'")) {
         const current = owner(db, task.worklist_id);
-        if (current && alive(current.worker_pid) && Date.now() - task.updated_at < 150_000)
+        if (current && alive(current.worker_pid))
             continue;
         const worklist = JSON.parse(db.get('SELECT worklist FROM semantic_tasks WHERE worklist_id = ?', task.worklist_id).worklist);
         // Atomic execution normally makes this unnecessary. Older interrupted executions may
@@ -147,7 +147,7 @@ export async function runBackground(root, id, runner = runAgent) {
         }
         if (source.session_id !== worklist.session_id || source.turn_id !== worklist.turn_id)
             throw new AgentError('pending', 'source snapshot does not match task');
-        const result = await runner(root, source, maintenancePrompt(worklist), 120_000, (pid) => {
+        const result = await runner(root, source, maintenancePrompt(worklist), (pid) => {
             const running = openWorkspace(root, true);
             try {
                 running.db?.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', `task_owner:${id}`, JSON.stringify({ worker_pid: process.pid, agent_pid: pid }));

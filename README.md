@@ -109,6 +109,8 @@ codex plugin add code-map@code-map-dev
 | `main`（未设置时的默认值） | 主 Agent 在原会话最多续跑一次；使用原会话的模型、认证与网络配置 |
 | `background` | Hook 启动独立 worker 后结束；源运行时的 `codex` 或 `claude` 命令须在 PATH 中可用，且已按该运行时要求完成认证 |
 
+独立后台 Agent 不设固定执行时长。后续 Stop 检查到已登记的 worker 仍存活时，保留其 `running` 状态，不按任务年龄判定失败；worker 已退出时，核对原任务及幂等记录后恢复。没有登记 PID 的旧宿主任务仍保留 150 秒宽限。输出大小、结果格式和原 base 校验继续生效。
+
 后台还需要源宿主提供会话、回合及可读取的上下文。Codex 使用标准 Stop 的 `transcript_path`；路径为空或未提供时，在 `CODEX_HOME`（默认 `~/.codex`）中按事件的 `session_id` 查找日志。插件校验日志的会话 ID 和指定回合后识别 Codex，不依赖 Hook 环境中的 `CODEX_THREAD_ID`。其他集成须传入 `maintenance_runtime`，详见[协议](skills/use-code-map/references/protocol.md#stop-maintenance)。缺少必要能力时保留 `pending` 及原因，不自动切换模式。通过 `node "<插件路径>/dist/cli.mjs" doctor --root "<项目路径>"` 查看当前待办、任务状态及原因。
 
 后台运行时须安装在被索引项目之外，并通过绝对 PATH 目录发现；Windows 使用原生 `codex.exe`／`claude.exe`，不执行项目中的同名程序或 `.cmd` 启动脚本。Codex CLI 还须支持 `--ignore-rules`，维护进程忽略可放宽沙箱的执行规则，并尽力逐项禁用继承的 MCP。MCP 清单读取失败、格式不兼容或部分名称无法安全覆盖时仍启动 Agent，不因此保留 `pending`；提示词要求其只做阅读分析，不使用任何写入操作。

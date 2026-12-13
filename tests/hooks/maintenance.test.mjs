@@ -129,7 +129,16 @@ test('recovery keeps live workers and releases orphan slots without inventing su
   const ctx = openWorkspace(ws.root, true);
   try {
     recoverBackground(ws.root, ctx.db); assert.equal(latest(ws.root).state, 'running');
+    ctx.db.run('UPDATE semantic_tasks SET updated_at = ?', Date.now() - 3_600_000);
+    recoverBackground(ws.root, ctx.db); assert.equal(latest(ws.root).state, 'running');
+    const stopped = spawnSync(process.execPath, ['-e', ''], { windowsHide: true });
+    assert.equal(stopped.status, 0);
+    ctx.db.run('INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)', `task_owner:${work.worklist_id}`, JSON.stringify({ worker_pid: stopped.pid }));
+    ctx.db.run('UPDATE semantic_tasks SET updated_at = ?', Date.now());
+    recoverBackground(ws.root, ctx.db); assert.equal(latest(ws.root).state, 'failed');
     ctx.db.run('DELETE FROM meta WHERE key = ?', `task_owner:${work.worklist_id}`);
+    ctx.db.run("UPDATE semantic_tasks SET state = 'running', updated_at = ?", Date.now());
+    recoverBackground(ws.root, ctx.db); assert.equal(latest(ws.root).state, 'running');
     ctx.db.run('UPDATE semantic_tasks SET updated_at = ?', Date.now() - 150_001);
     recoverBackground(ws.root, ctx.db); assert.equal(latest(ws.root).state, 'failed');
   } finally { closeWorkspace(ctx); }
@@ -184,7 +193,7 @@ test('orphan recovery uses the exact idempotency record after an older apply-bef
 });
 
 test('background maintenance continues with best-effort MCP isolation', async (t) => {
-  for (const scenario of ['disabled', 'unavailable', 'invalid', 'unrepresentable']) {
+  for (const scenario of ['disabled', 'unavailable', 'invalid', 'unrepresentable', 'unbounded']) {
     await t.test(scenario, async (t) => {
       const ws = buildPublishedWorkspace(); t.after(ws.cleanup); edit(ws.root);
       const path = join(ws.root, '.codemap/state.json'); writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path)), maintenance_mode: 'background' }));
@@ -205,6 +214,11 @@ test('background maintenance continues with best-effort MCP isolation', async (t
       try { linkSync(process.execPath, executable); } catch { copyFileSync(process.execPath, executable); }
       const fake = join(bin, 'fake.mjs');
       writeFileSync(fake, `import {basename} from 'node:path'; import {writeFileSync} from 'node:fs';
+    // Accelerate the former 120-second deadline without shortening Agent work.
+    if (process.env.CODEMAP_TEST_MCP === 'unbounded') {
+     const schedule=globalThis.setTimeout;
+     globalThis.setTimeout=(callback,ms,...args)=>schedule(callback,ms===120_000?50:ms,...args);
+    }
     if (/^codex(?:\\.exe)?$/i.test(basename(process.execPath))) {
      if (process.env.CODEX_WINDOWS_REGISTERED_CORE) process.exit(11);
      if (basename(process.argv[1] ?? '') === 'mcp') {
@@ -214,7 +228,7 @@ test('background maintenance continues with best-effort MCP isolation', async (t
       console.log(JSON.stringify([{name,enabled:true}])); process.exit(0);
      }
      const disabled=process.argv.includes('mcp_servers.write-mcp.enabled=false');
-     if (disabled !== (process.env.CODEMAP_TEST_MCP === 'disabled')) process.exit(9);
+     if (disabled !== ['disabled','unbounded'].includes(process.env.CODEMAP_TEST_MCP)) process.exit(9);
      let input=''; for await (const chunk of process.stdin) input+=chunk;
      if (!input.includes('These limits apply to both built-in and MCP tools')) process.exit(10);
      const work=JSON.parse(input.split('Worklist: ')[1].split('\\nSource context snapshot')[0]);

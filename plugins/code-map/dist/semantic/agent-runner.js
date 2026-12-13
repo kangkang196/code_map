@@ -206,7 +206,7 @@ export function parseAgentResult(source, output, finalText) {
     return { session_id: session, text: final[0].item.text };
 }
 /** Provider-neutral process boundary. No shell, log scraping, fallback provider or parent writes. */
-export async function runAgent(root, source, prompt, timeoutMs = 120_000, onStart = () => { }, finalPath) {
+export async function runAgent(root, source, prompt, onStart = () => { }, finalPath) {
     if (source.kind === 'codex' && finalPath)
         writeFileSync(finalPath, '', 'utf8');
     const environment = await proxyEnvironment(agentEnvironment(source.kind, process.env));
@@ -227,7 +227,6 @@ export async function runAgent(root, source, prompt, timeoutMs = 120_000, onStar
             else
                 child.kill();
         };
-        const timer = setTimeout(() => { failure = new AgentError('limited', 'Agent time limit exceeded'); terminate(); }, timeoutMs);
         child.once('spawn', () => {
             try {
                 if (child.pid)
@@ -251,9 +250,8 @@ export async function runAgent(root, source, prompt, timeoutMs = 120_000, onStar
         // Raw provider diagnostics may contain secrets. Persist only classified failure reasons.
         child.stderr.resume();
         child.stdin.on('error', () => { });
-        child.once('error', () => { clearTimeout(timer); reject(new AgentError('pending', 'Agent executable unavailable')); });
+        child.once('error', () => { reject(new AgentError('pending', 'Agent executable unavailable')); });
         child.once('close', (code) => {
-            clearTimeout(timer);
             if (failure)
                 reject(failure);
             else if (code !== 0)

@@ -29,7 +29,7 @@ function owner(db: Database, id: string): z.infer<typeof ownerSchema> | undefine
 export function recoverBackground(root: string, db: Database): void {
   for (const task of db.all<{ worklist_id: string; updated_at: number }>("SELECT worklist_id, updated_at FROM semantic_tasks WHERE route = 'background' AND state = 'running'")) {
     const current = owner(db, task.worklist_id);
-    if (current && alive(current.worker_pid) && Date.now() - task.updated_at < 150_000) continue;
+    if (current && alive(current.worker_pid)) continue;
     const worklist = JSON.parse(db.get<{ worklist: string }>('SELECT worklist FROM semantic_tasks WHERE worklist_id = ?', task.worklist_id)!.worklist) as Worklist;
     // Atomic execution normally makes this unnecessary. Older interrupted executions may
     // already have a journaled patch: replay that exact payload, never infer success from versions.
@@ -111,7 +111,7 @@ export async function runBackground(root: string, id: string, runner: typeof run
     try { source = SourceSchema.parse(JSON.parse(readFileSync(taskPath(root, id, 'source.json'), 'utf8'))); }
     catch { throw new AgentError('pending', 'source snapshot unavailable'); }
     if (source.session_id !== worklist.session_id || source.turn_id !== worklist.turn_id) throw new AgentError('pending', 'source snapshot does not match task');
-    const result = await runner(root, source, maintenancePrompt(worklist), 120_000, (pid) => {
+    const result = await runner(root, source, maintenancePrompt(worklist), (pid) => {
       const running = openWorkspace(root, true);
       try { running.db?.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', `task_owner:${id}`, JSON.stringify({ worker_pid: process.pid, agent_pid: pid })); }
       finally { closeWorkspace(running); }
